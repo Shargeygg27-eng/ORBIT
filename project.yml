@@ -19,6 +19,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbitvpn.client
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        TARGETED_DEVICE_FAMILY: '1'
         CODE_SIGN_ENTITLEMENTS: App/ORBIT.entitlements
     dependencies:
       - target: OrbitTunnel
