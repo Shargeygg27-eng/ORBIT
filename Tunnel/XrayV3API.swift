@@ -1,0 +1,56 @@
+import Foundation
+
+/// Transport is injected so the API can be tested independently of gomobile.
+struct XrayV3API {
+    enum Failure: Error {
+        case invalidResponse
+        case rejected
+    }
+    private let invoke: (String) -> String
+    init(invoke: @escaping (String) -> String) { self.invoke = invoke }
+
+    private struct Request<P: Encodable>: Encodable {
+        let apiVersion = 3
+        let method: String
+        let payload: P
+    }
+    private struct Response<T: Decodable>: Decodable {
+        let success: Bool
+        let data: T?
+    }
+    private struct Empty: Codable {}
+    private struct Config: Encodable { let xrayJson: String }
+    private struct Version: Decodable { let version: String }
+    private struct State: Decodable { let running: Bool }
+    private struct Subscription: Encodable { let text: String }
+    private struct DecodedSubscription: Decodable { let text: String }
+
+    private func call<P: Encodable, T: Decodable>(_ method: String, _ payload: P, as: T.Type) throws -> T {
+        let bytes = try JSONEncoder().encode(Request(method: method, payload: payload))
+        let raw = invoke(String(decoding: bytes, as: UTF8.self))
+        let response = try JSONDecoder().decode(Response<T>.self, from: Data(raw.utf8))
+        // Do not surface raw core errors: they can contain credentials.
+        guard response.success else { throw Failure.rejected }
+        guard let value = response.data else { throw Failure.invalidResponse }
+        return value
+    }
+    func version() throws -> String {
+        try call("xrayVersion", Empty(), as: Version.self).version
+    }
+    func running() throws -> Bool {
+        try call("getXrayState", Empty(), as: State.self).running
+    }
+    func validate(json: String) throws {
+        _ = try call("testXray", Config(xrayJson: json), as: Empty.self)
+    }
+    func start(json: String) throws {
+        try validate(json: json)
+        _ = try call("runXray", Config(xrayJson: json), as: Empty.self)
+    }
+    func stop() throws {
+        _ = try call("stopXray", Empty(), as: Empty.self)
+    }
+    func decodeSubscription(_ text: String) throws -> String {
+        try call("decodeSubscriptionText", Subscription(text: text), as: DecodedSubscription.self).text
+    }
+}
