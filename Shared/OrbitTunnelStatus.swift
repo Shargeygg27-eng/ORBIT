@@ -1,0 +1,15 @@
+import Foundation
+
+struct OrbitTunnelStatus: Codable {
+    static let request = Data("orbit.status.v1".utf8)
+    let version: String?
+    let bridge: String
+    let bridgeConnected: Bool
+    let engineRunning: Bool
+    let dnsMode: String
+    let quietLogs: Bool
+    let hasDirectRules: Bool
+    let mtu: Int
+    let sampledAt: Date
+    let startedAt: Date?
+}

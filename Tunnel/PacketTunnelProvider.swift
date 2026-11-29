@@ -9,6 +9,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var generation = 0
     private var readPending = false
     private var pendingStart: ((Error?) -> Void)?
+    private var activeNetwork: OrbitNetworkSettings?
+    private var startedAt: Date?
+    private var watchdog: DispatchSourceTimer?
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let profile = options?["serverLink"] as? String,
@@ -41,6 +44,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                             guard version == 4 || version == 6 else { return false }
                             return flow.writePackets([packet], withProtocols: [NSNumber(value: version == 6 ? AF_INET6 : AF_INET)])
                         }
+                        self.activeNetwork = network
+                        self.startedAt = Date()
+                        self.startWatchdog()
                         self.finishStart(nil)
                         self.readPackets()
                     } catch {
@@ -65,6 +71,34 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         settings.dnsSettings = dns
         settings.mtu = NSNumber(value: network.mtu)
         return settings
+    }
+
+    override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
+        queue.async {
+            guard messageData == OrbitTunnelStatus.request, let network = self.activeNetwork else {
+                completionHandler?(nil); return
+            }
+            let status = OrbitTunnelStatus(version: self.engine.version(), bridge: "Outline",
+                bridgeConnected: self.bridge?.isConnected == true, engineRunning: self.engine.running(),
+                dnsMode: network.effectiveDNSMode.rawValue, quietLogs: network.effectiveQuietLogs,
+                hasDirectRules: network.rules.contains { $0.enabled && $0.target == .direct },
+                mtu: network.mtu, sampledAt: Date(), startedAt: self.startedAt)
+            completionHandler?(try? JSONEncoder().encode(status))
+        }
+    }
+
+    private func startWatchdog() {
+        watchdog?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .seconds(10), repeating: .seconds(10), leeway: .seconds(2))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.bridge != nil else { return }
+            if self.bridge?.isConnected != true || !self.engine.running() {
+                self.failTunnel(TunnelFailure.bridgeDisconnected)
+            }
+        }
+        watchdog = timer
+        timer.resume()
     }
 
     private func finishStart(_ error: Error?) {
@@ -101,6 +135,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func stopEngine() {
+        watchdog?.cancel()
+        watchdog = nil
+        activeNetwork = nil
+        startedAt = nil
         bridge?.stop()
         bridge = nil
         try? engine.stop()

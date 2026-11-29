@@ -17,6 +17,7 @@ struct Dashboard: View {
     @State private var showImport = false
     @State private var showStealthSurf = false
     @State private var showNetworkSettings = false
+    @State private var showSecurity = false
     private var connected: Bool { vpn.status == .connected }
     private var active: Bool { connected || vpn.status == .connecting || vpn.status == .reasserting }
     var body: some View {
@@ -87,6 +88,7 @@ struct Dashboard: View {
                             VStack(alignment: .leading, spacing: 16) {
                                 Text("Настройки").font(.title2.bold())
                                 Button { showNetworkSettings = true } label: { Label("Сеть и маршрутизация", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).orbitGlass() }
+                                Button { showSecurity = true } label: { Label("Security Center", systemImage: "shield.lefthalf.filled").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Text("Диагностика").font(.headline)
                                 HStack { metric("IP", metrics.ip, "location"); metric("HTTP", metrics.latency, "arrow.left.arrow.right"); metric("Скорость", metrics.speed, "speedometer") }
                                 Button { Task { await metrics.measure() } } label: { Text("Проверить соединение").padding(12).orbitGlass() }.disabled(metrics.busy || !connected)
@@ -116,12 +118,14 @@ struct Dashboard: View {
             }
         }
         #endif
+        .sheet(isPresented: $showSecurity) { OrbitSecurityView(store: store, vpn: vpn) }
         .sheet(isPresented: $showNetworkSettings) { OrbitNetworkSettingsView() }
         .sheet(isPresented: $showImport) {
             NavigationStack {
                 Form {
                     TextEditor(text: $link).frame(minHeight: 100).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Импортировать подписку") { Task { await store.add(link) } }.disabled(store.busy)
+                    Button("Импортировать подписку") { Task { await store.add(link); if store.vaultAvailable { link = "" } } }.disabled(store.busy || !store.vaultAvailable)
+                    if !store.vaultAvailable { Button("Открыть хранилище повторно") { store.reloadVault() } }
                     Text(store.message)
                     ForEach(store.servers) { server in
                         Button { store.selected = server.id; showImport = false } label: { HStack { Text(server.name); Spacer(); if store.selected == server.id { Image(systemName: "checkmark") } } }

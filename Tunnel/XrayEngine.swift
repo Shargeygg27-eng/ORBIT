@@ -4,6 +4,8 @@ import Foundation
 protocol ProxyEngine: AnyObject {
     func start(profile: String, settings: OrbitNetworkSettings) throws -> Int
     func stop() throws
+    func running() -> Bool
+    func version() -> String?
 }
 
 final class XrayEngine: ProxyEngine {
@@ -19,8 +21,13 @@ final class XrayEngine: ProxyEngine {
         let port = try api.freePort()
         let root = try settings.config(original, port: port)
         let json = String(decoding: try JSONSerialization.data(withJSONObject: root), as: UTF8.self)
-        try api.start(json: json)
-        started = true
+        do {
+            try api.start(json: json)
+            started = true
+        } catch {
+            if (try? api.running()) == true { try? api.stop() }
+            throw error
+        }
         do {
             guard try api.running() else { throw TunnelFailure.bridgeStart }
         } catch {
@@ -29,6 +36,9 @@ final class XrayEngine: ProxyEngine {
         }
         return port
     }
+
+    func running() -> Bool { started && ((try? api.running()) == true) }
+    func version() -> String? { try? api.version() }
 
     func stop() throws {
         guard started else { return }

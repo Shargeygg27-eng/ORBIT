@@ -5,6 +5,10 @@ import Combine
 @MainActor final class VPNController: ObservableObject {
     @Published var status: NEVPNStatus = .invalid
     @Published var errorMessage = ""
+    @Published private(set) var tunnelStatus: OrbitTunnelStatus?
+    @Published private(set) var checkingStatus = false
+    private var statusRequest = UUID()
+    private var toggling = false
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
     private func providerIdentifier() throws -> String {
@@ -30,6 +34,8 @@ import Combine
         }
     }
     func toggle(link: String) async {
+        guard !toggling else { return }
+        toggling = true; defer { toggling = false }
         errorMessage = ""
         do {
             if manager == nil { try await load() }
@@ -49,6 +55,30 @@ import Combine
             try session.startTunnel(options: ["serverLink": link as NSString, OrbitNetworkSettings.optionKey: network as NSData])
             status = session.status
         } catch { errorMessage = error.localizedDescription }
+    }
+    func refreshTunnelStatus() {
+        let requestID = UUID()
+        statusRequest = requestID
+        tunnelStatus = nil
+        guard let session = manager?.connection as? NETunnelProviderSession, session.status == .connected else {
+            checkingStatus = false; return
+        }
+        checkingStatus = true
+        do {
+            try session.sendProviderMessage(OrbitTunnelStatus.request) { [weak self] data in
+                Task { @MainActor in
+                    guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
+                    self.checkingStatus = false
+                    guard self.manager?.connection.status == .connected, let data else { return }
+                    self.tunnelStatus = try? JSONDecoder().decode(OrbitTunnelStatus.self, from: data)
+                }
+            }
+        } catch { checkingStatus = false }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
+            self.checkingStatus = false
+        }
     }
     var label: String {
         switch status { case .connected: return "CONNECTED"; case .connecting, .reasserting: return "CONNECTING"; case .disconnecting: return "DISCONNECTING"; default: return "OFFLINE" }

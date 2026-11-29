@@ -1,6 +1,9 @@
 name: Combined Xray core
 on:
   workflow_dispatch:
+  push:
+    branches: [orbit-premium]
+    paths: ['.github/workflows/combined-core.yml']
 concurrency:
   group: orbit-premium-build
   cancel-in-progress: true
@@ -29,11 +32,20 @@ jobs:
           go-version-file: libXray/go.mod
           cache: false
       - name: Select Xcode
+        id: xcode
         run: |
           XCODE=$(ls -d /Applications/Xcode_26*.app | sort | tail -1)
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
+          echo "version=$(xcodebuild -version | tr '\n' '-')" >> "$GITHUB_OUTPUT"
+      - name: Cache compiled OrbitCore
+        id: core-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/OrbitCore.xcframework
+          key: orbitcore-ios-arm64-v26.11.9-outline-v1.15.2-go1.27.3-${{ steps.xcode.outputs.version }}-mixin1
       - name: Prepare combined module
+        if: steps.core-cache.outputs.cache-hit != 'true'
         run: |
           curl -fsSL https://raw.githubusercontent.com/dima-u/SwiftyXrayCore/1.1.0/outline-xray-mixin.patch -o "$RUNNER_TEMP/outline.patch"
           cd outline-apps
@@ -43,12 +55,14 @@ jobs:
           go get github.com/xtls/libxray@v0.0.0-00010101000000-000000000000
           go mod download
       - name: Install mobile binder
+        if: steps.core-cache.outputs.cache-hit != 'true'
         working-directory: libXray
         run: |
           go install golang.org/x/mobile/cmd/gomobile
           go install golang.org/x/mobile/cmd/gobind
           gomobile init
       - name: Compile combined framework
+        if: steps.core-cache.outputs.cache-hit != 'true'
         working-directory: outline-apps
         run: |
           gomobile bind -target=ios/arm64 -iosversion=17.0 -ldflags='-s -w' -o "$RUNNER_TEMP/OrbitCore.xcframework" ./client/go/outline/platerrors ./client/go/outline/tun2socks ./client/go/outline github.com/xtls/libxray

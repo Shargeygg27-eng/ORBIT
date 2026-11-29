@@ -17,11 +17,28 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     @Published var selected: UUID?
     @Published var message = ""
     @Published var busy = false
-    private let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("servers.json")
-    init() { if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([OrbitServer].self, from: data) { servers = saved; selected = saved.first?.id } }
+    @Published private(set) var vaultAvailable = false
+    private let vault = OrbitVault(directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
+    init() { reloadVault() }
+    func reloadVault() {
+        guard !vaultAvailable else { return }
+        do {
+            servers = try vault.load()
+            selected = servers.first?.id
+            vaultAvailable = true
+            message = ""
+        } catch {
+            vaultAvailable = false
+            message = "Не удалось открыть хранилище. Старые данные не изменены."
+        }
+    }
+    private func persist(_ next: [OrbitServer]) throws {
+        guard vaultAvailable else { throw OrbitVault.Failure.key }
+        try vault.save(next)
+    }
     var link: String { servers.first { $0.id == selected }?.link ?? "" }
     nonisolated static func decode64(_ value: String) -> Data? { OrbitProfile.decode64(value) }
-    func save() throws { try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true); try JSONEncoder().encode(servers).write(to: file, options: [.atomic, .completeFileProtection]) }
+    func save() throws { try persist(servers) }
     // Atomic upsert: preserve the local UUID and never restart the tunnel implicitly.
     func importStealthSurf(configID: Int, link: String) throws {
         guard configID > 0 else { throw OrbitProfile.Failure.invalid }
@@ -32,13 +49,12 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         } else {
             next.append(OrbitServer(link: link, stealthSurfConfigID: configID))
         }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtection])
+        try persist(next)
         servers = next
         selected = next.first(where: { $0.stealthSurfConfigID == configID })?.id
     }
     func add(_ input: String) async {
-        guard !busy else { return }
+        guard !busy, vaultAvailable else { return }
         busy = true; defer { busy = false }; message = ""
         do {
             var body = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -53,8 +69,7 @@ struct OrbitServer: Codable, Identifiable, Hashable {
             var known = Set(next.map(\.link))
             for link in links where known.insert(link).inserted { next.append(OrbitServer(link: link)) }
             let added = next.count - servers.count
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtection])
+            try persist(next)
             servers = next
             if selected == nil { selected = servers.first?.id }
             message = "Добавлено профилей: \(added)"

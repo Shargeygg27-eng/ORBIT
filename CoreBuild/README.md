@@ -57,3 +57,9 @@ Approved product requirement: a separate glass Intelligence button on the dashbo
 ### Mandatory local-first assistant (clarification)
 
 The complete supported network-assistant workflow must work on iOS 17+ without Apple Intelligence, regardless of region or Apple account eligibility. Implement Russian-language intent matching, context-aware follow-up, typed actions and deterministic diagnostic explanations locally in Swift as the primary engine. No model download, external AI API or region workaround is required. Foundation Models may optionally improve phrasing on supported devices but must never gate a feature. Clearly distinguish offline conversation from network measurements that require connectivity. Do not market the deterministic assistant as a general-purpose LLM; an optional bundled language model would require separate memory, battery and distribution testing. Acceptance tests must cover an unavailable Apple model and offline operation. Status: requirement only, implementation pending.
+
+## Security milestone
+- Profile vault: AES-256-GCM sealed file, device-only unlocked Keychain key, atomic migration from protected servers.json, no automatic overwrite if loading fails. Device backup excluded on a best-effort basis. Physical iOS migration and signing tests pending.
+- Security Center: live extension status using a narrow NE app-message command; no profile or credentials in status payload. Reports core and bridge state, active DNS, routing and log policy. Does not claim leak-test results.
+- Watchdog: periodic engine/bridge state checks; cancels tunnel when unhealthy. This is not a kill switch or automatic recovery. iOS leak and recovery tests remain required.
+- Build workflow runs on explicit manual dispatch or a workflow-only change; core cache keyed by pinned versions and Xcode. Ordinary feature commits do not build.
