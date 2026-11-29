@@ -52,6 +52,14 @@ jobs:
         working-directory: outline-apps
         run: |
           gomobile bind -target=ios/arm64 -iosversion=17.0 -ldflags='-s -w' -o "$RUNNER_TEMP/OrbitCore.xcframework" ./client/go/outline/platerrors ./client/go/outline/tun2socks ./client/go/outline github.com/xtls/libxray
+      - name: Inspect exported interfaces
+        run: |
+          set -e
+          ROOT="$RUNNER_TEMP/OrbitCore.xcframework"
+          /usr/libexec/PlistBuddy -c 'Print :AvailableLibraries' "$ROOT/Info.plist"
+          find "$ROOT" -name '*.h' -exec sh -c 'echo "=== $1 ==="; cat "$1"' _ {} \;
+          find "$ROOT" -name module.modulemap -exec cat {} \;
+          find "$ROOT" -type f -name OrbitCore -exec file {} \;
       - uses: actions/upload-artifact@v4
         with:
           name: OrbitCore-arm64
