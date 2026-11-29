@@ -1,0 +1,42 @@
+name: Validate Xray 26.11.9
+on:
+  workflow_dispatch:
+  push:
+    branches: [orbit-premium]
+    paths: ['.github/workflows/core-validation.yml']
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: XTLS/libXray
+          ref: v26.11.9
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Select Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort | tail -1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+      - name: Build Apple framework
+        run: python3 build/main.py apple gomobile
+      - name: Verify iOS arm64 slice
+        run: |
+          set -e
+          FRAMEWORK=$(find . -type d -name '*.xcframework' -print -quit)
+          test -n "$FRAMEWORK"
+          /usr/libexec/PlistBuddy -c 'Print :AvailableLibraries' "$FRAMEWORK/Info.plist"
+          SLICE=$(find "$FRAMEWORK" -type d -name ios-arm64 -print -quit)
+          test -n "$SLICE"
+          find "$SLICE" -type f -exec file {} \;
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xray-26.11.9-apple-validation
+          path: '**/*.xcframework/**'
+          if-no-files-found: error
