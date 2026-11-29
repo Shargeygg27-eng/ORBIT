@@ -2,8 +2,6 @@ import Foundation
 import OrbitCore
 
 /// Thin, typed wrapper around libXray's exported API v3.
-/// The existing SwiftyXrayKit packet bridge remains active until the new
-/// combined framework passes on-device TCP/UDP/DNS and lifecycle tests.
 struct XrayV3API {
     enum Failure: Error {
         case invalidResponse

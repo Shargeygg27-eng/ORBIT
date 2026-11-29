@@ -9,9 +9,6 @@ settings:
 packages:
   StealthSurfConnect:
     path: StealthSurfConnect
-  SwiftyXrayKit:
-    url: https://github.com/dima-u/SwiftyXrayKit.git
-    exactVersion: 1.1.0
 targets:
   ORBIT:
     type: application
@@ -35,7 +32,6 @@ targets:
     dependencies:
       - framework: Frameworks/OrbitCore.xcframework
         embed: false
-      - package: SwiftyXrayKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbitvpn.client.tunnel
