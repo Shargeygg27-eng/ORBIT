@@ -4,6 +4,7 @@ import Combine
 struct OrbitServer: Codable, Identifiable, Hashable {
     var id = UUID()
     let link: String
+    var stealthSurfConfigID: Int? = nil
     var name: String {
         if let fragment = URLComponents(string: link)?.fragment, !fragment.isEmpty { return fragment }
         if link.hasPrefix("vmess://"), let data = ServerStore.decode64(String(link.dropFirst(8))), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return obj["ps"] as? String ?? obj["add"] as? String ?? "VMess" }
@@ -24,6 +25,23 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         return Data(base64Encoded: s)
     }
     func save() throws { try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true); try JSONEncoder().encode(servers).write(to: file, options: [.atomic, .completeFileProtection]) }
+    // Atomic upsert: preserve the local UUID and never restart the tunnel implicitly.
+    func importStealthSurf(configID: Int, link: String) throws {
+        guard configID > 0, (link.hasPrefix("vless://") || link.hasPrefix("vmess://")),
+              !link.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }) else {
+            throw NSError(domain: "ORBIT", code: 10, userInfo: [NSLocalizedDescriptionKey: "Поддерживаются только VLESS и VMess"])
+        }
+        var next = servers
+        if let index = next.firstIndex(where: { $0.stealthSurfConfigID == configID }) {
+            next[index] = OrbitServer(id: next[index].id, link: link, stealthSurfConfigID: configID)
+        } else {
+            next.append(OrbitServer(link: link, stealthSurfConfigID: configID))
+        }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtection])
+        servers = next
+        if selected == nil { selected = next.first?.id }
+    }
     func add(_ input: String) async {
         busy = true; defer { busy = false }; message = ""
         do {
