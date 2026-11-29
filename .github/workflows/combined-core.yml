@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [orbit-premium]
-    paths: ['.github/workflows/combined-core.yml']
+    paths: ['.github/workflows/combined-core.yml', 'project.yml', 'Tunnel/**']
 jobs:
   combined:
     runs-on: macos-15
@@ -65,3 +65,28 @@ jobs:
           name: OrbitCore-arm64
           path: ${{ runner.temp }}/OrbitCore.xcframework
           if-no-files-found: error
+
+  build-orbit:
+    needs: combined
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: OrbitCore-arm64
+          path: Frameworks/OrbitCore.xcframework
+      - name: Select Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort | tail -1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project and resolve packages
+        run: |
+          xcodegen generate
+          xcodebuild -resolvePackageDependencies -project ORBIT.xcodeproj -scheme ORBIT
+      - name: Compile ORBIT with combined core
+        run: xcodebuild -project ORBIT.xcodeproj -scheme ORBIT -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
