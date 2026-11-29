@@ -13,8 +13,8 @@ struct OrbitGlobe: UIViewRepresentable {
         view.allowsCameraControl = true
         let camera = SCNNode()
         camera.camera = SCNCamera()
-        camera.camera?.fieldOfView = 35
-        camera.position = SCNVector3(0,0,4.6)
+        camera.camera?.fieldOfView = 39
+        camera.position = SCNVector3(0,0,4.2)
         scene.rootNode.addChildNode(camera)
         view.pointOfView = camera
         let sphere = SCNSphere(radius: 1.15)
@@ -22,26 +22,14 @@ struct OrbitGlobe: UIViewRepresentable {
         let material = SCNMaterial()
         material.diffuse.contents = UIImage(named: "EarthDay") ?? Self.fallback()
         material.emission.contents = UIImage(named: "EarthNight") ?? UIColor.black
-        material.emission.intensity = 0.75
+        material.emission.intensity = 0.9
         material.specular.contents = UIColor(white: 0.2, alpha: 1)
         sphere.materials = [material]
         let globe = SCNNode(geometry: sphere)
         globe.eulerAngles.x = 0.15
+        globe.eulerAngles.y = -0.5
         scene.rootNode.addChildNode(globe)
         globe.runAction(.repeatForever(.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: 100)))
-        let atmosphere = SCNSphere(radius: 1.168)
-        atmosphere.segmentCount = 96
-        let air = SCNMaterial()
-        air.lightingModel = .constant
-        air.diffuse.contents = UIColor.white
-        air.blendMode = .add
-        air.writesToDepthBuffer = false
-        air.shaderModifiers = [.fragment: """
-        float rim = pow(1.0 - abs(dot(normalize(_surface.normal), normalize(_surface.view))), 4.0);
-        _output.color = float4(0.35, 0.55, 0.85, rim * 0.42);
-        """]
-        atmosphere.materials = [air]
-        scene.rootNode.addChildNode(SCNNode(geometry: atmosphere))
         let ring = SCNTorus(ringRadius: 1.42, pipeRadius: 0.0025)
         let rm = SCNMaterial()
         rm.lightingModel = .constant
@@ -66,12 +54,12 @@ struct OrbitGlobe: UIViewRepresentable {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 160
+        ambient.light?.intensity = 80
         scene.rootNode.addChildNode(ambient)
         let key = SCNNode()
         key.light = SCNLight()
         key.light?.type = .directional
-        key.light?.intensity = 650
+        key.light?.intensity = 350
         key.eulerAngles = SCNVector3(-0.7, -0.8, 0)
         scene.rootNode.addChildNode(key)
         view.isPlaying = true
