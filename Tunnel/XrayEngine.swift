@@ -13,9 +13,12 @@ final class XrayEngine: ProxyEngine {
 
     func start(profile: String) throws -> Int {
         guard !started else { throw TunnelFailure.busy }
-        let converted = try api.convertShareLinks(profile)
+        let input = try OrbitProfile.coreInput(profile)
+        let converted = input.hasPrefix("{") ? input : try api.convertShareLinks(input)
         guard var root = try JSONSerialization.jsonObject(with: Data(converted.utf8)) as? [String: Any],
-              let outbounds = root["outbounds"] as? [[String: Any]], !outbounds.isEmpty else {
+              let outbounds = root["outbounds"] as? [[String: Any]], outbounds.count == 1,
+              let proto = outbounds[0]["protocol"] as? String,
+              OrbitProfile.jsonProtocols.contains(proto) else {
             throw TunnelFailure.invalidConfig
         }
         let port = try api.freePort()

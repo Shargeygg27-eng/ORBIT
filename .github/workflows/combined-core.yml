@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [orbit-premium]
-    paths: ['.github/workflows/combined-core.yml', 'project.yml', 'Tunnel/**']
+    paths: ['.github/workflows/combined-core.yml', 'project.yml', 'Tunnel/**', 'Shared/**', 'App/**', 'StealthSurfConnect/**', 'CoreBuild/ProfileChecks.swift']
+concurrency:
+  group: orbit-premium-build
+  cancel-in-progress: true
 jobs:
   combined:
     runs-on: macos-15
@@ -84,6 +87,10 @@ jobs:
           xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Test profile parsing
+        run: |
+          swiftc Shared/OrbitProfile.swift CoreBuild/ProfileChecks.swift -o "$RUNNER_TEMP/profile-checks"
+          "$RUNNER_TEMP/profile-checks"
       - name: Generate project and resolve packages
         run: |
           xcodegen generate

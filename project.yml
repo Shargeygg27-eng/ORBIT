@@ -13,7 +13,7 @@ targets:
   ORBIT:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Shared]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbitvpn.client
@@ -28,7 +28,7 @@ targets:
   OrbitTunnel:
     type: app-extension
     platform: iOS
-    sources: [Tunnel]
+    sources: [Tunnel, Shared]
     dependencies:
       - framework: Frameworks/OrbitCore.xcframework
         embed: false

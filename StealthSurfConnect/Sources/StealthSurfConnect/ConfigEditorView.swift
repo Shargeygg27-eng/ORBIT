@@ -133,7 +133,17 @@ struct ConfigEditorView: View {
             let result = try await client.updateAndReadConnection(id: config.id, reviewedJSON: data, confirmed: true)
             draft = nil; json = ""; await loadAutomatic()
             connection = result.connection_url
-            message = "Изменения приняты. Импортируйте новую ссылку."
+            if let onConnection {
+                do {
+                    let snapshot = try await client.refreshConnection(id: config.id)
+                    try await onConnection(snapshot)
+                    message = "Изменения приняты и профиль ORBIT обновлён. Переподключите VPN для применения."
+                } catch {
+                    message = "Изменения на сервере приняты, но импорт в ORBIT не подтверждён. Повторите синхронизацию."
+                }
+            } else {
+                message = "Изменения приняты. Импортируйте новую ссылку."
+            }
         } catch { message = "Не удалось подтвердить результат. Обновите список перед повторной попыткой." }
     }
 }
