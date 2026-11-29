@@ -7,9 +7,21 @@ import Combine
     @Published var errorMessage = ""
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
+    private func providerIdentifier() throws -> String {
+        let directory = Bundle.main.builtInPlugInsURL
+        let urls = directory.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
+        let providers = urls.filter { $0.pathExtension == "appex" }.compactMap { Bundle(url: $0) }.filter {
+            let ext = $0.infoDictionary?["NSExtension"] as? [String: Any]
+            return ext?["NSExtensionPointIdentifier"] as? String == "com.apple.networkextension.packet-tunnel"
+        }
+        guard providers.count == 1, let identifier = providers.first?.bundleIdentifier else {
+            throw NSError(domain: "ORBIT", code: 4, userInfo: [NSLocalizedDescriptionKey: "Packet Tunnel extension missing or ambiguous"])
+        }
+        return identifier
+    }
     func load() async throws {
         let managers = try await NETunnelProviderManager.loadAllFromPreferences()
-        let providerID = (Bundle.main.bundleIdentifier ?? "com.orbitvpn.client") + ".tunnel"
+        let providerID = try providerIdentifier()
         manager = managers.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID } ?? NETunnelProviderManager()
         status = manager?.connection.status ?? .invalid
         if let observer = observer { NotificationCenter.default.removeObserver(observer) }
@@ -25,7 +37,7 @@ import Combine
             if [.connected, .connecting, .reasserting].contains(manager.connection.status) { manager.connection.stopVPNTunnel(); return }
             guard link.hasPrefix("vless://") || link.hasPrefix("vmess://") else { errorMessage = "Import a VLESS or VMess link first"; return }
             let config = NETunnelProviderProtocol()
-            config.providerBundleIdentifier = (Bundle.main.bundleIdentifier ?? "com.orbitvpn.client") + ".tunnel"
+            config.providerBundleIdentifier = try providerIdentifier()
             config.serverAddress = "ORBIT"
             manager.protocolConfiguration = config
             manager.localizedDescription = "ORBIT VPN"
