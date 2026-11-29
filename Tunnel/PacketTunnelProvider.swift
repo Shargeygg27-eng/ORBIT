@@ -6,8 +6,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var engine: XRayTunnel?
     private var workingDirectory: URL?
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
-        guard let link = options?["serverLink"] as? String, link.hasPrefix("vless://") || link.hasPrefix("vmess://") else {
-            completionHandler(NSError(domain: "ORBIT", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing supported server link"]))
+        guard let link = options?["serverLink"] as? String, !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            completionHandler(NSError(domain: "ORBIT", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing server configuration"]))
             return
         }
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "192.0.2.1")
@@ -28,9 +28,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 self.workingDirectory = directory
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                // Use libXray's share parser so the app is not hard-coded to VLESS/VMess.
+                let configJSON = try XrayV3API().convertShareLinks(link)
                 let bridge = XRayTunnel(packetFlow: self.packetFlow)
                 self.engine = bridge
-                try await bridge.run(dataDir: directory, config: .url(link), finalConfigPath: directory.appendingPathComponent("config.json"))
+                try await bridge.run(dataDir: directory, config: .json(configJSON), finalConfigPath: directory.appendingPathComponent("config.json"))
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent("config.json"))
                 completionHandler(nil)
             } catch {
