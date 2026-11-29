@@ -35,7 +35,7 @@ import Combine
             if manager == nil { try await load() }
             guard let manager = manager else { return }
             if [.connected, .connecting, .reasserting].contains(manager.connection.status) { manager.connection.stopVPNTunnel(); return }
-            guard link.hasPrefix("vless://") || link.hasPrefix("vmess://") else { errorMessage = "Import a VLESS or VMess link first"; return }
+            guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { errorMessage = "Import a server profile first"; return }
             let config = NETunnelProviderProtocol()
             config.providerBundleIdentifier = try providerIdentifier()
             config.serverAddress = "ORBIT"
