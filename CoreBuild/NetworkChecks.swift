@@ -23,6 +23,26 @@ import Foundation
         settings.rules = [.init(kind: .port, value: "443", target: .proxy)]
         let data = try settings.encoded()
         precondition(try! OrbitNetworkSettings.decode(data) == settings)
+        var secure = OrbitNetworkSettings()
+        secure.dnsMode = .doh
+        secure.rules = [.init(kind: .port, value: "443", target: .direct)]
+        secure.domainStrategy = .ipIfNonMatch
+        precondition(try! secure.tunnelDNSServers() == [OrbitNetworkSettings.virtualDNS])
+        let encrypted = try secure.config(source, port: 1080)
+        let dns = encrypted["dns"] as! [String: Any]
+        precondition(dns["disableFallback"] as? Bool == true)
+        let routes = encrypted["routing"] as! [String: Any]
+        precondition(routes["domainStrategy"] as? String == "IPIfNonMatch")
+        let rs = routes["rules"] as! [[String: Any]]
+        precondition(rs[0]["outboundTag"] as? String == "orbit-proxy")
+        precondition(rs[1]["outboundTag"] as? String == "orbit-dns")
+        precondition(rs[2]["outboundTag"] as? String == "orbit-direct")
+        let log = encrypted["log"] as! [String: Any]
+        precondition(log["loglevel"] as? String == "none")
+        secure.dns = .custom; secure.customDoH = "https+local://example.org/dns-query"
+        do { try secure.validate(); fatalError("accepted local DNS") } catch {}
+        secure.customDoH = "https://example.org/dns-query"
+        _ = try secure.config(source, port: 1080)
         print("Orbit network settings checks passed")
     }
 }

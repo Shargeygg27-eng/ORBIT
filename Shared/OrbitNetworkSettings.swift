@@ -21,6 +21,15 @@ struct OrbitNetworkSettings: Codable, Equatable {
             }
         }
     }
+    enum DNSMode: String, Codable, CaseIterable, Identifiable {
+        case plain, doh
+        var id: String { rawValue }
+        var title: String { self == .plain ? "Обычный DNS через VPN" : "DNS over HTTPS через VPN" }
+    }
+    enum DomainStrategy: String, Codable, CaseIterable, Identifiable {
+        case asIs = "AsIs", ipIfNonMatch = "IPIfNonMatch", ipOnDemand = "IPOnDemand"
+        var id: String { rawValue }
+    }
     enum Target: String, Codable, CaseIterable, Identifiable {
         case proxy, block, direct
         var id: String { rawValue }
@@ -38,6 +47,35 @@ struct OrbitNetworkSettings: Codable, Equatable {
     }
     var dns: DNS = .cloudflare
     var customDNS = ""
+    // Optional for backwards-compatible decoding of already saved v1 settings.
+    var dnsMode: DNSMode? = nil
+    var customDoH: String? = nil
+    var domainStrategy: DomainStrategy? = nil
+    var quietLogs: Bool? = nil
+    var effectiveDNSMode: DNSMode { dnsMode ?? .plain }
+    var effectiveDomainStrategy: DomainStrategy { domainStrategy ?? .asIs }
+    var effectiveQuietLogs: Bool { quietLogs ?? true }
+    static let virtualDNS = "198.18.0.53"
+    func dohEndpoint() throws -> String {
+        switch dns {
+        case .cloudflare: return "https://1.1.1.1/dns-query"
+        case .quad9: return "https://dns.quad9.net/dns-query"
+        case .google: return "https://dns.google/dns-query"
+        case .custom:
+            guard let raw = customDoH?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  raw.utf8.count <= 2048, let url = URLComponents(string: raw),
+                  url.scheme == "https", let host = url.host, !host.isEmpty,
+                  url.user == nil, url.password == nil, url.fragment == nil,
+                  url.query == nil, !url.path.isEmpty, url.path != "/",
+                  url.port == nil || url.port == 443,
+                  !raw.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }) else { throw Invalid.settings }
+            return raw
+        }
+    }
+    func tunnelDNSServers() throws -> [String] {
+        if effectiveDNSMode == .doh { _ = try dohEndpoint(); return [Self.virtualDNS] }
+        return try dnsServers()
+    }
     var mtu = 1400
     var sniffing = false
     var rules: [Rule] = []
@@ -60,7 +98,7 @@ struct OrbitNetworkSettings: Codable, Equatable {
     }
     func validate() throws {
         guard (1280...1500).contains(mtu), rules.count <= 100 else { throw Invalid.settings }
-        _ = try dnsServers()
+        _ = try tunnelDNSServers()
         for rule in rules where rule.enabled {
             let value = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty, value.utf8.count <= 253 else { throw Invalid.settings }
@@ -108,8 +146,14 @@ struct OrbitNetworkSettings: Codable, Equatable {
         var inbound: [String: Any] = ["tag": "orbit-socks-in", "listen": "127.0.0.1", "port": port, "protocol": "socks", "settings": ["auth": "noauth", "udp": true, "userLevel": 0]]
         if sniffing { inbound["sniffing"] = ["enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true] }
         var routeRules: [[String: Any]] = []
-        // DNS packets addressed to configured resolvers always use the selected proxy.
-        routeRules.append(["type": "field", "ip": try dnsServers(), "port": "53", "outboundTag": "orbit-proxy"])
+        // The resolver and all captured classic DNS traffic take precedence over user DIRECT rules.
+        // Generated DoH requests must never be matched by user rules or recursively hijacked.
+        if effectiveDNSMode == .doh {
+            routeRules.append(["type": "field", "inboundTag": ["orbit-resolver"], "outboundTag": "orbit-proxy"])
+            routeRules.append(["type": "field", "inboundTag": ["orbit-socks-in"], "port": "53", "network": "tcp,udp", "outboundTag": "orbit-dns"])
+        } else {
+            routeRules.append(["type": "field", "inboundTag": ["orbit-socks-in"], "port": "53", "network": "tcp,udp", "outboundTag": "orbit-proxy"])
+        }
         for rule in rules where rule.enabled {
             let value = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
             var entry: [String: Any] = ["type": "field", "outboundTag": "orbit-" + rule.target.rawValue]
@@ -120,11 +164,22 @@ struct OrbitNetworkSettings: Codable, Equatable {
             }
             routeRules.append(entry)
         }
-        return [
+        var out: [[String: Any]] = [proxy, ["tag": "orbit-block", "protocol": "blackhole"], ["tag": "orbit-direct", "protocol": "freedom"]]
+        var root: [String: Any] = [
             "inbounds": [inbound],
-            "outbounds": [proxy, ["tag": "orbit-block", "protocol": "blackhole"], ["tag": "orbit-direct", "protocol": "freedom"]],
-            "routing": ["domainStrategy": "AsIs", "rules": routeRules],
-            "log": ["loglevel": "warning", "access": "none"]
+            "routing": ["domainStrategy": effectiveDomainStrategy.rawValue, "rules": routeRules],
+            "log": ["loglevel": effectiveQuietLogs ? "none" : "warning", "access": "none"]
         ]
+        if effectiveDNSMode == .doh {
+            out.append(["tag": "orbit-dns", "protocol": "dns", "settings": ["rules": [
+                ["action": "hijack", "qType": "1,28"],
+                ["action": "return", "rCode": 0]
+            ]]])
+            root["dns"] = ["tag": "orbit-resolver", "servers": [
+                ["address": try dohEndpoint(), "tag": "orbit-resolver", "timeoutMs": 5000]
+            ], "disableFallback": true, "queryStrategy": "UseIP", "useSystemHosts": false]
+        }
+        root["outbounds"] = out
+        return root
     }
 }

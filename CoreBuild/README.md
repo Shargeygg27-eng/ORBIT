@@ -32,3 +32,11 @@ Xray version and actual active bridge separately from the preferred selection.
 Status: requested release requirement; modular bridge source exists, but HEV,
 adaptive selection, preference persistence and the settings screen are not yet
 implemented or verified.
+
+## DNS and privacy implementation status
+
+- Remote DoH mode uses Xray v26.11.9 DNS outbound A/AAAA interception and a resolver routed through the selected proxy, without configured plaintext fallback. Non-address DNS records return empty answers; document this limitation in UI. This does not claim complete device leak protection, and proxy-server hostname bootstrap, application-owned encrypted DNS, and iOS system exceptions need device testing.
+- Plain DNS mode routes captured TCP/UDP port 53 through the proxy before user DIRECT rules.
+- DoT is not exposed by the inspected upstream DNS server dispatcher. FakeDNS needs address-pool and destination restoration tests before a selectable option. Neither is presented as implemented.
+- Access logs disabled; core log level none by default, warnings opt-in. This is not a claim about OS logs or external servers.
+- Domain strategy and ordered rules are real configuration fields. Test generated config against the actual core and verify behavior on device.

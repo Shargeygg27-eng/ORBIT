@@ -60,7 +60,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let ipv6 = NEIPv6Settings(addresses: ["fd00::1"], networkPrefixLengths: [64])
         ipv6.includedRoutes = [.default()]
         settings.ipv6Settings = ipv6
-        let dns = NEDNSSettings(servers: (try? network.dnsServers()) ?? OrbitNetworkSettings.DNS.cloudflare.addresses)
+        let dns = NEDNSSettings(servers: (try? network.tunnelDNSServers()) ?? OrbitNetworkSettings.DNS.cloudflare.addresses)
         dns.matchDomains = [""]
         settings.dnsSettings = dns
         settings.mtu = NSNumber(value: network.mtu)

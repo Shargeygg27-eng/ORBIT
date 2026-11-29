@@ -9,21 +9,36 @@ struct OrbitNetworkSettingsView: View {
         NavigationStack {
             Form {
                 Section("DNS через VPN") {
+                    Picker("Режим", selection: Binding(get: { draft.effectiveDNSMode }, set: { draft.dnsMode = $0 })) {
+                        ForEach(OrbitNetworkSettings.DNSMode.allCases) { Text($0.title).tag($0) }
+                    }
                     Picker("DNS", selection: $draft.dns) {
                         ForEach(OrbitNetworkSettings.DNS.allCases) { Text($0.title).tag($0) }
                     }
                     if draft.dns == .custom {
-                        TextField("IP-адреса через запятую", text: $draft.customDNS)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        if draft.effectiveDNSMode == .doh {
+                            TextField("https://…/dns-query", text: Binding(get: { draft.customDoH ?? "" }, set: { draft.customDoH = $0 }))
+                                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        } else {
+                            TextField("IP-адреса через запятую", text: $draft.customDNS)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        }
                     }
-                    Text("Обычный DNS через прокси. DoH и DoT пока не реализованы.").font(.caption).foregroundStyle(.secondary)
+                    Text(draft.effectiveDNSMode == .doh ? "A/AAAA-запросы через HTTPS и прокси, без отката на обычный DNS. Для других типов записей возвращается пустой ответ. Требует испытания на устройстве." : "Обычный DNS через прокси.").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Туннель") {
                     Stepper("MTU: \(draft.mtu)", value: $draft.mtu, in: 1280...1500, step: 10)
                     Toggle("Sniffing (только маршрутизация)", isOn: $draft.sniffing)
                     Text("Для доменных правил включите Sniffing.").font(.caption).foregroundStyle(.secondary)
                 }
+                Section("Конфиденциальность") {
+                    Toggle("Отключить логи Xray", isOn: Binding(get: { draft.effectiveQuietLogs }, set: { draft.quietLogs = $0 }))
+                    Text("Логи доступа отключены всегда. При выключении этого параметра ядро может записывать предупреждения в системный журнал.").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Правила маршрутизации") {
+                    Picker("Domain Strategy", selection: Binding(get: { draft.effectiveDomainStrategy }, set: { draft.domainStrategy = $0 })) {
+                        ForEach(OrbitNetworkSettings.DomainStrategy.allCases) { Text($0.rawValue).tag($0) }
+                    }
                     ForEach($draft.rules) { $rule in
                         VStack(alignment: .leading) {
                             Toggle("Правило", isOn: $rule.enabled)
