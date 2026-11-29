@@ -4,6 +4,7 @@ import SwiftyXrayKit
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var engine: XRayTunnel?
+    private var workingDirectory: URL?
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let link = options?["serverLink"] as? String, link.hasPrefix("vless://") || link.hasPrefix("vmess://") else {
             completionHandler(NSError(domain: "ORBIT", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing supported server link"]))
@@ -25,6 +26,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             Task {
             do {
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                self.workingDirectory = directory
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 let bridge = XRayTunnel(packetFlow: self.packetFlow)
                 self.engine = bridge
@@ -33,12 +35,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(nil)
             } catch {
                 await self.engine?.stop(); self.engine = nil
+                self.cleanWorkingDirectory()
                 completionHandler(error)
             }
             }
         }
     }
+    private func cleanWorkingDirectory() {
+        if let directory = workingDirectory { try? FileManager.default.removeItem(at: directory) }
+        workingDirectory = nil
+    }
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
-        Task { await engine?.stop(); engine = nil; completionHandler() }
+        Task { await engine?.stop(); engine = nil; cleanWorkingDirectory(); completionHandler() }
     }
 }
