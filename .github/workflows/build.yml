@@ -18,6 +18,9 @@ jobs:
             echo '{"images":[{"filename":"earth.jpg","idiom":"universal"}],"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/$name.imageset/Contents.json
           done
           echo '{"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/Contents.json
+          mkdir -p App/Assets.xcassets/AppIcon.appiconset
+          swift -e 'import AppKit; let s = NSSize(width:1024,height:1024); let im = NSImage(size:s); im.lockFocus(); NSColor.black.setFill(); NSBezierPath(rect:NSRect(origin:.zero,size:s)).fill(); NSColor.white.setStroke(); let p = NSBezierPath(ovalIn:NSRect(x:192,y:192,width:640,height:640)); p.lineWidth=28; p.stroke(); NSColor.systemRed.setFill(); NSBezierPath(ovalIn:NSRect(x:720,y:690,width:84,height:84)).fill(); im.unlockFocus(); let rep = NSBitmapImageRep(data:im.tiffRepresentation!)!; try rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"App/Assets.xcassets/AppIcon.appiconset/icon.png"))'
+          echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/AppIcon.appiconset/Contents.json
       - run: xcodegen generate
       - run: xcodebuild -resolvePackageDependencies -project ORBIT.xcodeproj -scheme ORBIT
       - run: xcodebuild -project ORBIT.xcodeproj -scheme ORBIT -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
