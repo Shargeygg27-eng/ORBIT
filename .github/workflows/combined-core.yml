@@ -1,0 +1,56 @@
+name: Combined Xray core
+on:
+  workflow_dispatch:
+  push:
+    branches: [orbit-premium]
+    paths: ['.github/workflows/combined-core.yml']
+jobs:
+  combined:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: XTLS/libXray
+          ref: v26.11.9
+          path: libXray
+      - uses: actions/checkout@v4
+        with:
+          repository: XTLS/Xray-core
+          ref: v26.11.9
+          path: Xray-core
+      - uses: actions/checkout@v4
+        with:
+          repository: Jigsaw-Code/outline-apps
+          ref: client_ios/v1.15.2
+          path: outline-apps
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: libXray/go.mod
+          cache: false
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.app
+      - name: Prepare combined module
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/dima-u/SwiftyXrayCore/1.1.0/outline-xray-mixin.patch -o "$RUNNER_TEMP/outline.patch"
+          cd outline-apps
+          git apply "$RUNNER_TEMP/outline.patch"
+          go mod edit -go=1.27.3
+          go mod tidy
+          go get github.com/xtls/libxray@v0.0.0-00010101000000-000000000000
+          go mod download
+      - name: Install mobile binder
+        working-directory: libXray
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile
+          go install golang.org/x/mobile/cmd/gobind
+          gomobile init
+      - name: Compile combined framework
+        working-directory: outline-apps
+        run: |
+          gomobile bind -target=ios/arm64 -iosversion=17.0 -ldflags='-s -w' -o "$RUNNER_TEMP/OrbitCore.xcframework" ./client/go/outline/platerrors ./client/go/outline/tun2socks ./client/go/outline github.com/xtls/libxray
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrbitCore-arm64
+          path: ${{ runner.temp }}/OrbitCore.xcframework
+          if-no-files-found: error
