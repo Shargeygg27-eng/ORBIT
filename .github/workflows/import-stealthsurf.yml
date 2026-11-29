@@ -2,7 +2,7 @@ name: Import StealthSurf package
 on:
   push:
     branches: [stealthsurf-integration]
-    paths: ['.github/workflows/import-stealthsurf.yml', 'ORBIT-StealthSurf-integration.zip']
+    paths: ['.github/workflows/import-stealthsurf.yml', 'StealthSurfConnect/Sources/ORBIT-StealthSurf-integration.zip']
   workflow_dispatch:
 permissions:
   contents: write
@@ -15,7 +15,8 @@ jobs:
         run: |
           python3 - <<'PY'
           import zipfile, pathlib
-          with zipfile.ZipFile('ORBIT-StealthSurf-integration.zip') as z:
+          count = 0
+          with zipfile.ZipFile('StealthSurfConnect/Sources/ORBIT-StealthSurf-integration.zip') as z:
               for item in z.infolist():
                   p = pathlib.PurePosixPath(item.filename)
                   if not p.parts or p.parts[0] != 'StealthSurfConnect' or '..' in p.parts or item.is_dir():
@@ -25,8 +26,11 @@ jobs:
                   dest = pathlib.Path(*p.parts)
                   dest.parent.mkdir(parents=True, exist_ok=True)
                   dest.write_bytes(z.read(item))
+                  count += 1
+          assert count > 20, count
           assert pathlib.Path('StealthSurfConnect/Package.swift').is_file()
           assert pathlib.Path('StealthSurfConnect/Sources/StealthSurfConnect/ConsoleView.swift').is_file()
+          print(f'Imported {count} files')
           PY
       - name: Commit extracted files
         run: |
