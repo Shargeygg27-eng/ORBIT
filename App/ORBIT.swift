@@ -21,20 +21,17 @@ struct Dashboard: View {
             let globeHeight = max(80, min(geo.size.width * 0.98, geo.size.height - 285))
             ZStack {
                 Color.black.ignoresSafeArea()
-                RadialGradient(colors: [.white.opacity(0.065), .black], center: .init(x: 0.5, y: 0.36), startRadius: 0, endRadius: geo.size.width * 0.8)
+                RadialGradient(colors: [.clear, .black], center: .init(x: 0.5, y: 0.36), startRadius: 0, endRadius: geo.size.width * 0.8)
                     .ignoresSafeArea().allowsHitTesting(false)
                 VStack(spacing: compact ? 7 : 12) {
-                    HStack {
-                        Button { tab = 3 } label: { iconTile("chart.bar.xaxis") }
-                        Spacer()
-                        Text("ORBIT").font(.system(size: 26, weight: .light)).tracking(8)
-                        Spacer()
-                        Button { showImport = true } label: { iconTile("plus") }
-                    }
+                    Text("ORBIT").font(.system(size: 26, weight: .light)).tracking(8).frame(maxWidth: .infinity)
                     if tab == 0 {
                         VStack(spacing: compact ? 7 : 10) {
                                 OrbitGlobe(connected: connected).frame(height: globeHeight)
-                                    .background(RadialGradient(colors: [.white.opacity(0.19), .white.opacity(0.055), .clear], center: .center, startRadius: 10, endRadius: globeHeight * 0.65))
+                                    .background {
+                                        Circle().strokeBorder(.white.opacity(0.28), lineWidth: 12)
+                                            .blur(radius: 24).padding(10)
+                                    }
                                 HStack(spacing: 9) {
                                     Circle().fill(connected ? .white : .gray).frame(width: 8, height: 8)
                                     Text(connected ? "VPN подключён" : active ? "Подключение…" : "VPN не подключён").font(.system(size: 17, weight: .light)).fixedSize(horizontal: false, vertical: true)
@@ -62,13 +59,13 @@ struct Dashboard: View {
                                         }.padding(.horizontal, 18).frame(height: 76).orbitGlass()
                                     }
                                 }
-                                if !vpn.errorMessage.isEmpty { Text(vpn.errorMessage).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
+                                if !vpn.errorMessage.isEmpty { Text(vpn.errorMessage == "Import a VLESS or VMess link first" ? "Добавьте подписку в разделе «Серверы»" : vpn.errorMessage).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
 
-                            }.frame(maxHeight: .infinity)
-                    } else if tab == 1 || tab == 2 {
+                            }.frame(maxHeight: .infinity, alignment: .top)
+                    } else if tab == 1 {
                         ScrollView {
                             VStack(spacing: 12) {
-                                Text(tab == 1 ? "Серверы" : "Профили").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                                Text("Серверы").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
                                 Button { showImport = true } label: { Label("Добавить подписку", systemImage: "plus.circle").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 ForEach(store.servers) { server in
                                     Button { store.selected = server.id; tab = 0 } label: {
@@ -83,7 +80,7 @@ struct Dashboard: View {
                                 Text("Настройки").font(.title2.bold())
                                 Text("Диагностика").font(.headline)
                                 HStack { metric("IP", metrics.ip, "location"); metric("HTTP", metrics.latency, "arrow.left.arrow.right"); metric("Скорость", metrics.speed, "speedometer") }
-                                Button("Проверить соединение") { Task { await metrics.measure() } }.disabled(metrics.busy || !connected)
+                                Button { Task { await metrics.measure() } } label: { Text("Проверить соединение").padding(12).orbitGlass() }.disabled(metrics.busy || !connected)
                                 Text(metrics.message).font(.caption)
                                 Text("ORBIT • Xray").foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -92,8 +89,7 @@ struct Dashboard: View {
                     HStack(spacing: 2) {
                         nav(0, "house", "Главная")
                         nav(1, "server.rack", "Серверы")
-                        nav(2, "square.stack", "Профили")
-                        nav(3, "gearshape", "Настройки")
+                        nav(2, "gearshape", "Настройки")
                     }.padding(5).orbitGlass()
                 }.frame(maxWidth: 600).padding(.horizontal, inset).padding(.vertical, compact ? 3 : 6)
             }
@@ -133,7 +129,7 @@ struct Dashboard: View {
 private extension View {
     func orbitGlass() -> some View {
         self.background {
-            Capsule().fill(Color.white.opacity(0.012))
+            Capsule().fill(Color.clear)
         }
         .overlay {
             Capsule().strokeBorder(LinearGradient(stops: [
@@ -143,6 +139,13 @@ private extension View {
                 .init(color: .white.opacity(0.65), location: 1)
             ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
             .allowsHitTesting(false)
+        }
+        .overlay {
+            Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.30), .clear, .white.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 5)
+                .blur(radius: 1.6).clipShape(Capsule()).allowsHitTesting(false)
+        }
+        .overlay {
+            Capsule().inset(by: 3).stroke(LinearGradient(colors: [.white.opacity(0.32), .clear, .white.opacity(0.12)], startPoint: .top, endPoint: .bottom), lineWidth: 0.7).allowsHitTesting(false)
         }
         .contentShape(Capsule())
     }
