@@ -33,6 +33,8 @@ targets:
     platform: iOS
     sources: [Tunnel]
     dependencies:
+      - framework: Frameworks/OrbitCore.xcframework
+        embed: false
       - package: SwiftyXrayKit
     settings:
       base:
