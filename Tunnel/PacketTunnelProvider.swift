@@ -125,7 +125,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 }
 
-private final class OrbitTunWriter: NSObject, Tun2socksTunWriter {
+private final class OrbitTunWriter: NSObject, Tun2socksTunWriterProtocol {
     weak var packetFlow: NEPacketTunnelFlow?
     init(packetFlow: NEPacketTunnelFlow) { self.packetFlow = packetFlow }
 
