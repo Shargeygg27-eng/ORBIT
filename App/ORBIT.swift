@@ -91,7 +91,10 @@ struct Dashboard: View {
                                 Button { showSecurity = true } label: { Label("Security Center", systemImage: "shield.lefthalf.filled").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Text("Диагностика").font(.headline)
                                 HStack { metric("IP", metrics.ip, "location"); metric("HTTP", metrics.latency, "arrow.left.arrow.right"); metric("Скорость", metrics.speed, "speedometer") }
-                                Button { Task { await metrics.measure() } } label: { Text("Проверить соединение").padding(12).orbitGlass() }.disabled(metrics.busy || !connected)
+                                Button { Task { await metrics.measure(whileConnected: { vpn.status == .connected }) } } label: { Text("Проверить соединение").padding(12).orbitGlass() }.disabled(metrics.busy || !connected)
+                                HStack { metric("HTTP-разброс", metrics.httpVariation, "waveform"); metric("HTTP-успех", metrics.httpSuccess, "checkmark.circle") }
+                                if let date = metrics.measuredAt { Text("Измерено: " + date.formatted(date: .omitted, time: .standard)).font(.caption2) }
+                                Text("HTTP-проверки не являются ICMP-пингом или измерением потери пакетов.").font(.caption2).foregroundStyle(.secondary)
                                 Text(metrics.message).font(.caption)
                                 Text("ORBIT • Xray").foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading)

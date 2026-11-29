@@ -12,4 +12,7 @@ struct OrbitTunnelStatus: Codable {
     let mtu: Int
     let sampledAt: Date
     let startedAt: Date?
+    let recovering: Bool
+    let recoveryCount: Int
+    let lastRecovery: Date?
 }

@@ -16,7 +16,7 @@ struct OrbitSecurityView: View {
                 }
                 Section("Активное соединение") {
                     LabeledContent("Статус iOS", value: vpn.label)
-                    if vpn.status == .connected, let info = vpn.tunnelStatus {
+                    if (vpn.status == .connected || vpn.status == .reasserting), let info = vpn.tunnelStatus {
                         LabeledContent("Версия Xray", value: info.version ?? "Не определена")
                         LabeledContent("Сетевой мост", value: info.bridge)
                         LabeledContent("Ядро запущено", value: info.engineRunning ? "Да" : "Нет")
@@ -25,17 +25,19 @@ struct OrbitSecurityView: View {
                         LabeledContent("Логи ядра", value: info.quietLogs ? "Отключены" : "Предупреждения")
                         LabeledContent("Правила DIRECT", value: info.hasDirectRules ? "Есть" : "Нет")
                         LabeledContent("MTU", value: String(info.mtu))
+                        LabeledContent("Восстановление", value: info.recovering ? "В процессе" : "Нет")
+                        LabeledContent("Попытки за сессию", value: String(info.recoveryCount))
                         LabeledContent("Обновлено", value: info.sampledAt.formatted(date: .omitted, time: .standard))
                     } else {
                         Text(vpn.checkingStatus ? "Запрашиваем состояние расширения…" : "Нет подтверждённых данных активного туннеля.")
                             .foregroundStyle(.secondary)
                     }
                     Button("Обновить состояние") { vpn.refreshTunnelStatus() }
-                        .disabled(vpn.checkingStatus || vpn.status != .connected)
+                        .disabled(vpn.checkingStatus || !(vpn.status == .connected || vpn.status == .reasserting))
                 }
                 Section("Границы проверки") {
                     Text("Запуск ядра не доказывает доступность интернета или отсутствие утечек. DNS, IPv6 и поведение при отключении VPN требуют отдельных испытаний.")
-                    Text("Watchdog проверяет состояние ядра и моста каждые 10 секунд. При отказе туннель завершает работу. Это не системный Kill Switch.")
+                    Text("Watchdog проверяет состояние ядра и моста каждые 10 секунд. При отказе возможны ограниченные попытки восстановления, если включена эта настройка. Это не системный Kill Switch.")
                 }.font(.footnote)
             }.navigationTitle("Security Center")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }

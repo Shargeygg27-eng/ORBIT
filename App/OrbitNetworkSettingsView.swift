@@ -28,6 +28,8 @@ struct OrbitNetworkSettingsView: View {
                 }
                 Section("Туннель") {
                     Stepper("MTU: \(draft.mtu)", value: $draft.mtu, in: 1280...1500, step: 10)
+                    Toggle("Восстановление соединения", isOn: Binding(get: { draft.effectiveRecovery }, set: { draft.automaticRecovery = $0 }))
+                    Text("При смене интерфейса сети или отказе ядра — до трёх попыток восстановления. Это не Kill Switch.").font(.caption).foregroundStyle(.secondary)
                     Toggle("Sniffing (только маршрутизация)", isOn: $draft.sniffing)
                     Text("Для доменных правил включите Sniffing.").font(.caption).foregroundStyle(.secondary)
                 }

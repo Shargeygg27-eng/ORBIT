@@ -52,6 +52,8 @@ struct OrbitNetworkSettings: Codable, Equatable {
     var customDoH: String? = nil
     var domainStrategy: DomainStrategy? = nil
     var quietLogs: Bool? = nil
+    var automaticRecovery: Bool? = nil
+    var effectiveRecovery: Bool { automaticRecovery ?? false }
     var effectiveDNSMode: DNSMode { dnsMode ?? .plain }
     var effectiveDomainStrategy: DomainStrategy { domainStrategy ?? .asIs }
     var effectiveQuietLogs: Bool { quietLogs ?? true }

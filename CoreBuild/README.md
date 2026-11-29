@@ -63,3 +63,7 @@ The complete supported network-assistant workflow must work on iOS 17+ without A
 - Security Center: live extension status using a narrow NE app-message command; no profile or credentials in status payload. Reports core and bridge state, active DNS, routing and log policy. Does not claim leak-test results.
 - Watchdog: periodic engine/bridge state checks; cancels tunnel when unhealthy. This is not a kill switch or automatic recovery. iOS leak and recovery tests remain required.
 - Build workflow runs on explicit manual dispatch or a workflow-only change; core cache keyed by pinned versions and Xcode. Ordinary feature commits do not build.
+
+## Recovery and network diagnostics milestone
+- Optional in-extension recovery on interface changes and detected local engine/bridge failures; public NWPathMonitor API; same profile/settings retained in memory, no silent fallback to DIRECT. Three bounded attempts (2/5/10 seconds), budget reset after 60 seconds of local engine health; manual stop cancels pending recovery. Offline waits for path availability; not a system kill switch or proof of internet connectivity. Physical network transition tests pending.
+- HTTP metrics: three HTTPS requests, success count and latency range (not ICMP packet loss/jitter), timestamp and connection-state checks. External requests run only after user initiates diagnostic. iOS status alone cannot prove all requests used VPN; real egress/leak tests pending.

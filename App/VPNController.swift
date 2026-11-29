@@ -60,7 +60,7 @@ import Combine
         let requestID = UUID()
         statusRequest = requestID
         tunnelStatus = nil
-        guard let session = manager?.connection as? NETunnelProviderSession, session.status == .connected else {
+        guard let session = manager?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
             checkingStatus = false; return
         }
         checkingStatus = true
@@ -69,7 +69,7 @@ import Combine
                 Task { @MainActor in
                     guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
                     self.checkingStatus = false
-                    guard self.manager?.connection.status == .connected, let data else { return }
+                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current), let data else { return }
                     self.tunnelStatus = try? JSONDecoder().decode(OrbitTunnelStatus.self, from: data)
                 }
             }

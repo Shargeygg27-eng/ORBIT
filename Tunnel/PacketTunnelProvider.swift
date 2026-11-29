@@ -1,6 +1,7 @@
 import Foundation
 import NetworkExtension
 import Darwin
+import Network
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let queue = DispatchQueue(label: "com.orbitvpn.tunnel.lifecycle")
@@ -12,6 +13,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var activeNetwork: OrbitNetworkSettings?
     private var startedAt: Date?
     private var watchdog: DispatchSourceTimer?
+    private var activeProfile: String?
+    private var pathMonitor: NWPathMonitor?
+    private var pathSignature: String?
+    private var pathAvailable = true
+    private var recovery = OrbitRecoveryPolicy()
+    private var recoveryTask: DispatchWorkItem?
+    private var recoveryCount = 0
+    private var lastRecovery: Date?
+    private var healthySince: Date?
+    private var recovering = false
+    private var sessionID = UUID()
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let profile = options?["serverLink"] as? String,
@@ -34,19 +46,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     guard session == self.generation, self.pendingStart != nil else { return }
                     if let error { self.finishStart(error); return }
                     do {
-                        let port = try self.engine.start(profile: profile, settings: network)
-                        let bridge = PacketBridgeFactory.make()
-                        self.bridge = bridge
-                        let flow = self.packetFlow
-                        try bridge.start(port: port) { [weak flow] packet in
-                            guard let flow, let first = packet.first else { return false }
-                            let version = first >> 4
-                            guard version == 4 || version == 6 else { return false }
-                            return flow.writePackets([packet], withProtocols: [NSNumber(value: version == 6 ? AF_INET6 : AF_INET)])
-                        }
+                        try self.startBridge(profile: profile, network: network)
+                        self.activeProfile = profile
                         self.activeNetwork = network
                         self.startedAt = Date()
+                        self.sessionID = UUID()
+                        self.recoveryCount = 0
+                        self.lastRecovery = nil
+                        self.recovery.reset()
+                        self.healthySince = Date()
                         self.startWatchdog()
+                        if network.effectiveRecovery { self.startPathMonitor() }
                         self.finishStart(nil)
                         self.readPackets()
                     } catch {
@@ -56,6 +66,84 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
             }
         }
+    }
+
+    private func startBridge(profile: String, network: OrbitNetworkSettings) throws {
+        let port = try engine.start(profile: profile, settings: network)
+        let next = PacketBridgeFactory.make()
+        bridge = next
+        let flow = packetFlow
+        do {
+            try next.start(port: port) { [weak flow] packet in
+                guard let flow, let first = packet.first else { return false }
+                let version = first >> 4
+                guard version == 4 || version == 6 else { return false }
+                return flow.writePackets([packet], withProtocols: [NSNumber(value: version == 6 ? AF_INET6 : AF_INET)])
+            }
+        } catch { stopBridge(); throw error }
+    }
+
+    private func startPathMonitor() {
+        pathMonitor?.cancel()
+        pathSignature = nil
+        pathAvailable = true
+        let monitor = NWPathMonitor()
+        let id = sessionID
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self, self.sessionID == id, self.activeNetwork != nil else { return }
+            self.pathAvailable = path.status == .satisfied
+            let signature = path.availableInterfaces.filter { path.usesInterfaceType($0.type) }
+                .map { $0.name }.sorted().joined(separator: ",")
+            let previous = self.pathSignature
+            if !self.pathAvailable {
+                if self.bridge != nil { self.beginRecovery(TunnelFailure.bridgeDisconnected) }
+                return
+            }
+            self.pathSignature = signature
+            if self.recovering {
+                self.scheduleRecovery()
+            } else if let previous, previous != signature {
+                self.beginRecovery(TunnelFailure.bridgeDisconnected)
+            }
+        }
+        pathMonitor = monitor
+        monitor.start(queue: queue)
+    }
+
+    private func beginRecovery(_ error: Error) {
+        guard activeNetwork?.effectiveRecovery == true, activeProfile != nil else { failTunnel(error); return }
+        guard !recovering else { return }
+        recovering = true
+        reasserting = true
+        healthySince = nil
+        generation += 1
+        stopBridge()
+        scheduleRecovery()
+    }
+
+    private func scheduleRecovery() {
+        guard recovering, pathAvailable, recoveryTask == nil else { return }
+        guard let delay = recovery.nextDelay() else { failTunnel(TunnelFailure.bridgeDisconnected); return }
+        let id = sessionID
+        let task = DispatchWorkItem { [weak self] in
+            guard let self, self.sessionID == id, self.recovering else { return }
+            self.recoveryTask = nil
+            guard self.pathAvailable, let profile = self.activeProfile, let network = self.activeNetwork else { return }
+            self.recoveryCount += 1
+            self.lastRecovery = Date()
+            do {
+                try self.startBridge(profile: profile, network: network)
+                self.recovering = false
+                self.reasserting = false
+                self.healthySince = Date()
+                self.readPackets()
+            } catch {
+                self.stopBridge()
+                self.scheduleRecovery()
+            }
+        }
+        recoveryTask = task
+        queue.asyncAfter(deadline: .now() + .seconds(delay), execute: task)
     }
 
     private func networkSettings(_ network: OrbitNetworkSettings) -> NEPacketTunnelNetworkSettings {
@@ -82,7 +170,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 bridgeConnected: self.bridge?.isConnected == true, engineRunning: self.engine.running(),
                 dnsMode: network.effectiveDNSMode.rawValue, quietLogs: network.effectiveQuietLogs,
                 hasDirectRules: network.rules.contains { $0.enabled && $0.target == .direct },
-                mtu: network.mtu, sampledAt: Date(), startedAt: self.startedAt)
+                mtu: network.mtu, sampledAt: Date(), startedAt: self.startedAt,
+                recovering: self.recovering, recoveryCount: self.recoveryCount, lastRecovery: self.lastRecovery)
             completionHandler?(try? JSONEncoder().encode(status))
         }
     }
@@ -92,9 +181,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + .seconds(10), repeating: .seconds(10), leeway: .seconds(2))
         timer.setEventHandler { [weak self] in
-            guard let self, self.bridge != nil else { return }
+            guard let self, !self.recovering, self.bridge != nil else { return }
             if self.bridge?.isConnected != true || !self.engine.running() {
-                self.failTunnel(TunnelFailure.bridgeDisconnected)
+                self.beginRecovery(TunnelFailure.bridgeDisconnected)
+            } else if let since = self.healthySince, Date().timeIntervalSince(since) >= 60 {
+                self.recovery.reset()
             }
         }
         watchdog = timer
@@ -110,7 +201,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func readPackets() {
         guard bridge != nil, !readPending else { return }
         guard bridge?.isConnected == true else {
-            failTunnel(TunnelFailure.bridgeDisconnected); return
+            beginRecovery(TunnelFailure.bridgeDisconnected); return
         }
         readPending = true
         let session = generation
@@ -123,7 +214,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 do {
                     for packet in packets { try bridge.write(packet) }
                     self.readPackets()
-                } catch { self.failTunnel(TunnelFailure.packetWrite) }
+                } catch { self.beginRecovery(TunnelFailure.packetWrite) }
             }
         }
     }
@@ -137,8 +228,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func stopEngine() {
         watchdog?.cancel()
         watchdog = nil
+        sessionID = UUID()
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        recovering = false
+        reasserting = false
         activeNetwork = nil
+        activeProfile = nil
         startedAt = nil
+        healthySince = nil
+        stopBridge()
+    }
+
+    private func stopBridge() {
         bridge?.stop()
         bridge = nil
         try? engine.stop()
