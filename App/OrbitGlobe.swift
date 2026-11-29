@@ -67,7 +67,8 @@ struct OrbitGlobe: UIViewRepresentable {
         let rim = SCNTorus(ringRadius: 1, pipeRadius: 0.003)
         rim.ringSegmentCount = 256
         rim.firstMaterial?.lightingModel = .constant
-        rim.firstMaterial?.diffuse.contents = UIColor.white.withAlphaComponent(0.7)
+        rim.firstMaterial?.diffuse.contents = UIColor.white.withAlphaComponent(0.85)
+        rim.firstMaterial?.emission.contents = UIColor.white.withAlphaComponent(0.35)
         let rimNode = SCNNode(geometry: rim)
         rimNode.eulerAngles.x = Float.pi/2
         scene.rootNode.addChildNode(rimNode)
@@ -82,6 +83,7 @@ struct OrbitGlobe: UIViewRepresentable {
             halo.geometry?.firstMaterial?.diffuse.contents = UIColor.red.withAlphaComponent(0.17)
             halo.geometry?.firstMaterial?.writesToDepthBuffer = false
             dot.addChildNode(halo)
+            halo.runAction(.repeatForever(.sequence([.fadeOpacity(to: 0.35, duration: 1.5), .fadeOpacity(to: 1, duration: 1.5)])))
         }
         globe.eulerAngles.y = -0.25
         globe.runAction(.repeatForever(.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: 100)))

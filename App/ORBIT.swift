@@ -1,5 +1,6 @@
 import SwiftUI
 import NetworkExtension
+import UIKit
 
 @main struct OrbitApp: App {
     var body: some Scene { WindowGroup { Dashboard() } }
@@ -33,22 +34,33 @@ struct Dashboard: View {
                     if tab == 0 {
                         VStack(spacing: compact ? 7 : 10) {
                                 OrbitGlobe(connected: connected).frame(height: globeHeight)
+                                    .background(RadialGradient(colors: [.white.opacity(0.19), .white.opacity(0.055), .clear], center: .center, startRadius: 10, endRadius: globeHeight * 0.65))
                                 HStack(spacing: 9) {
                                     Circle().fill(connected ? .white : .gray).frame(width: 8, height: 8)
                                     Text(connected ? "VPN подключён" : active ? "Подключение…" : "VPN не подключён").font(.system(size: 17, weight: .light)).fixedSize(horizontal: false, vertical: true)
                                 }
-                                Button { Task { await vpn.toggle(link: store.link) } } label: {
-                                    Label(active ? "Отключить" : "Подключить", systemImage: "power")
-                                        .font(.system(size: 19, weight: .light)).frame(maxWidth: .infinity).frame(height: compact ? 54 : 62)
-                                        .orbitGlass()
-                                }.padding(.horizontal, 0)
-                                Button { tab = 1 } label: {
-                                    HStack {
-                                        Image(systemName: "server.rack")
-                                        Text(store.servers.first { $0.id == store.selected }?.name ?? "Выбрать сервер").lineLimit(1)
-                                        Spacer()
-                                        Image(systemName: "chevron.right").font(.caption)
-                                    }.font(.system(size: 16, weight: .light)).padding(16).orbitGlass()
+                                HStack(spacing: 14) {
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                                        Task { await vpn.toggle(link: store.link) }
+                                    } label: {
+                                        Image(systemName: "power")
+                                            .font(.system(size: 29, weight: .light))
+                                            .frame(width: 76, height: 76)
+                                            .orbitGlass()
+                                            .shadow(color: .white.opacity(connected ? 0.45 : 0.06), radius: 15)
+                                    }.accessibilityLabel(active ? "Отключить" : "Подключить")
+                                    Button { tab = 1 } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "server.rack").font(.system(size: 23, weight: .light))
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("Сервер").font(.caption).foregroundStyle(.secondary)
+                                                Text(store.servers.first { $0.id == store.selected }?.name ?? "Выбрать").font(.system(size: 16, weight: .medium)).lineLimit(1)
+                                            }
+                                            Spacer(minLength: 0)
+                                            Image(systemName: "chevron.right").font(.caption)
+                                        }.padding(.horizontal, 18).frame(height: 76).orbitGlass()
+                                    }
                                 }
                                 if !vpn.errorMessage.isEmpty { Text(vpn.errorMessage).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
 
@@ -96,7 +108,7 @@ struct Dashboard: View {
                     ForEach(store.servers) { server in
                         Button { store.selected = server.id; showImport = false } label: { HStack { Text(server.name); Spacer(); if store.selected == server.id { Image(systemName: "checkmark") } } }
                     }
-                }.navigationTitle("Подписки").toolbar { Button("Готово") { showImport = false } }
+                }.scrollContentBackground(.hidden).background(Color.black).navigationTitle("Подписки").toolbar { Button("Готово") { showImport = false } }
             }
         }
     }
@@ -106,7 +118,7 @@ struct Dashboard: View {
     func nav(_ index: Int, _ icon: String, _ label: String) -> some View {
         Button { tab = index } label: {
             VStack(spacing: 5) { Image(systemName: icon).font(.system(size: 19, weight: .light)); Text(label).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.8) }
-                .frame(maxWidth: .infinity).padding(.vertical, 7).background(tab == index ? Color.white.opacity(0.045) : .clear, in: Capsule())
+                .frame(maxWidth: .infinity).padding(.vertical, 7).background(tab == index ? Color.white.opacity(0.025) : .clear, in: Capsule())
         }
     }
     func metric(_ name: String, _ value: String, _ icon: String) -> some View {
@@ -119,13 +131,19 @@ struct Dashboard: View {
 }
 
 private extension View {
-    @ViewBuilder func orbitGlass() -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.clear.interactive(), in: Capsule())
-                .overlay(Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.48), .white.opacity(0.04), .white.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.7).allowsHitTesting(false))
-        } else {
-            self.background(Color.white.opacity(0.015), in: Capsule())
-                .overlay(Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 0.8))
+    func orbitGlass() -> some View {
+        self.background {
+            Capsule().fill(Color.white.opacity(0.012))
         }
+        .overlay {
+            Capsule().strokeBorder(LinearGradient(stops: [
+                .init(color: .white.opacity(0.85), location: 0),
+                .init(color: .white.opacity(0.12), location: 0.36),
+                .init(color: .white.opacity(0.08), location: 0.62),
+                .init(color: .white.opacity(0.65), location: 1)
+            ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
+            .allowsHitTesting(false)
+        }
+        .contentShape(Capsule())
     }
 }
