@@ -15,6 +15,9 @@ struct Dashboard: View {
     private var active: Bool { connected || vpn.status == .connecting || vpn.status == .reasserting }
     var body: some View {
         GeometryReader { geo in
+            let compact = geo.size.height < 680
+            let inset: CGFloat = geo.size.width < 375 ? 12 : 18
+            let globeHeight = min(geo.size.width * 0.91, geo.size.height * (compact ? 0.36 : 0.43))
             ZStack {
                 Color.black.ignoresSafeArea()
                 Canvas { ctx, size in
@@ -25,7 +28,7 @@ struct Dashboard: View {
                         ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)), with: .color(.white.opacity(i % 17 == 0 ? 0.65 : 0.22)))
                     }
                 }.ignoresSafeArea().allowsHitTesting(false)
-                VStack(spacing: 12) {
+                VStack(spacing: compact ? 7 : 12) {
                     HStack {
                         Button { tab = 3 } label: { iconTile("chart.bar.xaxis") }
                         Spacer()
@@ -35,8 +38,8 @@ struct Dashboard: View {
                     }
                     if tab == 0 {
                         ScrollView(showsIndicators: false) {
-                            VStack(spacing: 14) {
-                                OrbitGlobe(connected: connected).frame(height: min(geo.size.width * 0.91, geo.size.height * 0.43))
+                            VStack(spacing: compact ? 9 : 14) {
+                                OrbitGlobe(connected: connected).frame(height: globeHeight)
                                 HStack(spacing: 9) {
                                     Circle().fill(connected ? .white : .gray).frame(width: 8, height: 8)
                                     Text(connected ? "VPN подключён" : active ? "Подключение…" : "VPN не подключён").font(.system(size: 20, weight: .semibold))
@@ -95,7 +98,7 @@ struct Dashboard: View {
                         nav(2, "list.bullet", "Профили")
                         nav(3, "gearshape", "Настройки")
                     }.padding(5).background(.ultraThinMaterial, in: Capsule()).overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 0.7))
-                }.padding(.horizontal, 18).padding(.vertical, 6)
+                }.frame(maxWidth: 600).padding(.horizontal, inset).padding(.vertical, compact ? 3 : 6)
             }
         }.foregroundStyle(.white).buttonStyle(.plain).preferredColorScheme(.dark)
         .task { try? await vpn.load() }
