@@ -45,7 +45,8 @@ import Combine
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             guard let session = manager.connection as? NETunnelProviderSession else { throw NSError(domain: "ORBIT", code: 3) }
-            try session.startTunnel(options: ["serverLink": link as NSString])
+            let network = try OrbitNetworkSettings.load().encoded()
+            try session.startTunnel(options: ["serverLink": link as NSString, OrbitNetworkSettings.optionKey: network as NSData])
             status = session.status
         } catch { errorMessage = error.localizedDescription }
     }

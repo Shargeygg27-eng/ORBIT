@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [orbit-premium]
-    paths: ['.github/workflows/combined-core.yml', 'project.yml', 'Tunnel/**', 'Shared/**', 'App/**', 'StealthSurfConnect/**', 'CoreBuild/ProfileChecks.swift']
+    paths: ['.github/workflows/combined-core.yml', 'project.yml', 'Tunnel/**', 'Shared/**', 'App/**', 'StealthSurfConnect/**', 'CoreBuild/*Checks.swift']
 concurrency:
   group: orbit-premium-build
   cancel-in-progress: true
@@ -91,6 +91,8 @@ jobs:
         run: |
           swiftc Shared/OrbitProfile.swift CoreBuild/ProfileChecks.swift -o "$RUNNER_TEMP/profile-checks"
           "$RUNNER_TEMP/profile-checks"
+          swiftc Shared/OrbitProfile.swift Shared/OrbitNetworkSettings.swift CoreBuild/NetworkChecks.swift -o "$RUNNER_TEMP/network-checks"
+          "$RUNNER_TEMP/network-checks"
       - name: Generate project and resolve packages
         run: |
           xcodegen generate

@@ -16,6 +16,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(TunnelFailure.missingProfile)
             return
         }
+        let network: OrbitNetworkSettings
+        do { network = try OrbitNetworkSettings.decode(options?[OrbitNetworkSettings.optionKey] as? Data) }
+        catch { completionHandler(error); return }
         queue.async {
             guard self.pendingStart == nil, self.bridge == nil else {
                 completionHandler(TunnelFailure.busy); return
@@ -23,12 +26,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             self.generation += 1
             let session = self.generation
             self.pendingStart = completionHandler
-            self.setTunnelNetworkSettings(self.networkSettings()) { error in
+            self.setTunnelNetworkSettings(self.networkSettings(network)) { error in
                 self.queue.async {
                     guard session == self.generation, self.pendingStart != nil else { return }
                     if let error { self.finishStart(error); return }
                     do {
-                        let port = try self.engine.start(profile: profile)
+                        let port = try self.engine.start(profile: profile, settings: network)
                         let bridge = PacketBridgeFactory.make()
                         self.bridge = bridge
                         let flow = self.packetFlow
@@ -49,7 +52,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    private func networkSettings() -> NEPacketTunnelNetworkSettings {
+    private func networkSettings(_ network: OrbitNetworkSettings) -> NEPacketTunnelNetworkSettings {
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: "192.0.2.1")
         let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.255.255.0"])
         ipv4.includedRoutes = [.default()]
@@ -57,10 +60,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let ipv6 = NEIPv6Settings(addresses: ["fd00::1"], networkPrefixLengths: [64])
         ipv6.includedRoutes = [.default()]
         settings.ipv6Settings = ipv6
-        let dns = NEDNSSettings(servers: ["1.1.1.1", "2606:4700:4700::1111"])
+        let dns = NEDNSSettings(servers: (try? network.dnsServers()) ?? OrbitNetworkSettings.DNS.cloudflare.addresses)
         dns.matchDomains = [""]
         settings.dnsSettings = dns
-        settings.mtu = 1400
+        settings.mtu = NSNumber(value: network.mtu)
         return settings
     }
 

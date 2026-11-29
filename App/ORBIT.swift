@@ -16,6 +16,7 @@ struct Dashboard: View {
     @State private var tab = 0
     @State private var showImport = false
     @State private var showStealthSurf = false
+    @State private var showNetworkSettings = false
     private var connected: Bool { vpn.status == .connected }
     private var active: Bool { connected || vpn.status == .connecting || vpn.status == .reasserting }
     var body: some View {
@@ -85,6 +86,7 @@ struct Dashboard: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
                                 Text("Настройки").font(.title2.bold())
+                                Button { showNetworkSettings = true } label: { Label("Сеть и маршрутизация", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Text("Диагностика").font(.headline)
                                 HStack { metric("IP", metrics.ip, "location"); metric("HTTP", metrics.latency, "arrow.left.arrow.right"); metric("Скорость", metrics.speed, "speedometer") }
                                 Button { Task { await metrics.measure() } } label: { Text("Проверить соединение").padding(12).orbitGlass() }.disabled(metrics.busy || !connected)
@@ -114,6 +116,7 @@ struct Dashboard: View {
             }
         }
         #endif
+        .sheet(isPresented: $showNetworkSettings) { OrbitNetworkSettingsView() }
         .sheet(isPresented: $showImport) {
             NavigationStack {
                 Form {

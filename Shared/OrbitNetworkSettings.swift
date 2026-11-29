@@ -1,0 +1,130 @@
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+
+struct OrbitNetworkSettings: Codable, Equatable {
+    enum DNS: String, Codable, CaseIterable, Identifiable {
+        case cloudflare, quad9, google, custom
+        var id: String { rawValue }
+        var title: String {
+            switch self { case .cloudflare: return "Cloudflare"; case .quad9: return "Quad9"; case .google: return "Google"; case .custom: return "Свой DNS" }
+        }
+        var addresses: [String] {
+            switch self {
+            case .cloudflare: return ["1.1.1.1", "1.0.0.1"]
+            case .quad9: return ["9.9.9.9", "149.112.112.112"]
+            case .google: return ["8.8.8.8", "8.8.4.4"]
+            case .custom: return []
+            }
+        }
+    }
+    enum Target: String, Codable, CaseIterable, Identifiable {
+        case proxy, block, direct
+        var id: String { rawValue }
+    }
+    enum Kind: String, Codable, CaseIterable, Identifiable {
+        case domain, ip, port
+        var id: String { rawValue }
+    }
+    struct Rule: Codable, Identifiable, Equatable {
+        var id = UUID()
+        var kind: Kind = .domain
+        var value = ""
+        var target: Target = .proxy
+        var enabled = true
+    }
+    var dns: DNS = .cloudflare
+    var customDNS = ""
+    var mtu = 1400
+    var sniffing = false
+    var rules: [Rule] = []
+    static let storageKey = "orbit.network.settings.v1"
+    static let optionKey = "orbitNetworkSettings"
+    enum Invalid: LocalizedError {
+        case settings
+        var errorDescription: String? { "Некорректные сетевые настройки или правило маршрутизации" }
+    }
+    static func ipFamily(_ text: String) -> Int32? {
+        var v4 = in_addr(), v6 = in6_addr()
+        if text.withCString({ inet_pton(AF_INET, $0, &v4) }) == 1 { return AF_INET }
+        if text.withCString({ inet_pton(AF_INET6, $0, &v6) }) == 1 { return AF_INET6 }
+        return nil
+    }
+    func dnsServers() throws -> [String] {
+        let values = dns == .custom ? customDNS.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init) : dns.addresses
+        guard (1...4).contains(values.count), values.allSatisfy({ Self.ipFamily($0) != nil }) else { throw Invalid.settings }
+        return values
+    }
+    func validate() throws {
+        guard (1280...1500).contains(mtu), rules.count <= 100 else { throw Invalid.settings }
+        _ = try dnsServers()
+        for rule in rules where rule.enabled {
+            let value = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty, value.utf8.count <= 253 else { throw Invalid.settings }
+            switch rule.kind {
+            case .domain:
+                guard sniffing, value.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({
+                    !$0.isEmpty && $0.count <= 63 && !$0.hasPrefix("-") && !$0.hasSuffix("-") &&
+                    $0.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 }
+                }) else { throw Invalid.settings }
+            case .ip:
+                let parts = value.split(separator: "/", omittingEmptySubsequences: false)
+                guard (1...2).contains(parts.count), let family = Self.ipFamily(String(parts[0])) else { throw Invalid.settings }
+                if parts.count == 2 {
+                    guard let n = Int(parts[1]), (0...(family == AF_INET ? 32 : 128)).contains(n) else { throw Invalid.settings }
+                }
+            case .port:
+                let parts = value.split(separator: "-", omittingEmptySubsequences: false)
+                guard (1...2).contains(parts.count), let low = Int(parts[0]), (1...65535).contains(low) else { throw Invalid.settings }
+                if parts.count == 2 { guard let high = Int(parts[1]), (low...65535).contains(high) else { throw Invalid.settings } }
+            }
+        }
+    }
+    static func load() -> OrbitNetworkSettings {
+        guard let data = UserDefaults.standard.data(forKey: storageKey),
+              let value = try? JSONDecoder().decode(Self.self, from: data),
+              (try? value.validate()) != nil else { return Self() }
+        return value
+    }
+    func encoded() throws -> Data { try validate(); return try JSONEncoder().encode(self) }
+    static func decode(_ data: Data?) throws -> Self {
+        guard let data else { return Self() }
+        let value = try JSONDecoder().decode(Self.self, from: data)
+        try value.validate()
+        return value
+    }
+    func config(_ original: [String: Any], port: Int) throws -> [String: Any] {
+        try validate()
+        guard (1...65535).contains(port),
+              let outbounds = original["outbounds"] as? [[String: Any]], outbounds.count == 1,
+              var proxy = outbounds.first,
+              let proto = proxy["protocol"] as? String, OrbitProfile.jsonProtocols.contains(proto) else { throw Invalid.settings }
+        // Never allow imported top-level inbounds, routing, logs or API listeners.
+        // Explicit user rules are applied in their displayed order.
+        proxy["tag"] = "orbit-proxy"
+        var inbound: [String: Any] = ["tag": "orbit-socks-in", "listen": "127.0.0.1", "port": port, "protocol": "socks", "settings": ["auth": "noauth", "udp": true, "userLevel": 0]]
+        if sniffing { inbound["sniffing"] = ["enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true] }
+        var routeRules: [[String: Any]] = []
+        // DNS packets addressed to configured resolvers always use the selected proxy.
+        routeRules.append(["type": "field", "ip": try dnsServers(), "port": "53", "outboundTag": "orbit-proxy"])
+        for rule in rules where rule.enabled {
+            let value = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            var entry: [String: Any] = ["type": "field", "outboundTag": "orbit-" + rule.target.rawValue]
+            switch rule.kind {
+            case .domain: entry["domain"] = ["domain:" + value.lowercased()]
+            case .ip: entry["ip"] = [value]
+            case .port: entry["port"] = value
+            }
+            routeRules.append(entry)
+        }
+        return [
+            "inbounds": [inbound],
+            "outbounds": [proxy, ["tag": "orbit-block", "protocol": "blackhole"], ["tag": "orbit-direct", "protocol": "freedom"]],
+            "routing": ["domainStrategy": "AsIs", "rules": routeRules],
+            "log": ["loglevel": "warning", "access": "none"]
+        ]
+    }
+}
