@@ -37,6 +37,19 @@ struct XrayV3API {
     private struct State: Decodable { let running: Bool }
     private struct Subscription: Encodable { let text: String }
     private struct DecodedSubscription: Decodable { let text: String }
+    private struct ConvertShareLinks: Encodable { let text: String }
+    private struct XrayConfigResponse: Decodable { let outbounds: [JSONValue] }
+    private enum JSONValue: Decodable { case object([String: JSONValue]), array([JSONValue]), string(String), number(Double), bool(Bool), null
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if c.decodeNil() { self = .null }
+            else if let v = try? c.decode(Bool.self) { self = .bool(v) }
+            else if let v = try? c.decode(Double.self) { self = .number(v) }
+            else if let v = try? c.decode(String.self) { self = .string(v) }
+            else if let v = try? c.decode([String: JSONValue].self) { self = .object(v) }
+            else { self = .array(try c.decode([JSONValue].self)) }
+        }
+    }
 
     private func call<P: Encodable, T: Decodable>(_ method: String, _ payload: P, as: T.Type) throws -> T {
         let bytes = try JSONEncoder().encode(Request(method: method, payload: payload))
@@ -65,5 +78,17 @@ struct XrayV3API {
     }
     func decodeSubscription(_ text: String) throws -> String {
         try call("decodeSubscriptionText", Subscription(text: text), as: DecodedSubscription.self).text
+    }
+    /// Converts Xray share links or a subscription into a buildable Xray JSON config.
+    func convertShareLinks(_ text: String) throws -> String {
+        let bytes = try JSONEncoder().encode(Request(method: "convertShareLinksToXrayJson", payload: ConvertShareLinks(text: text)))
+        let raw = invoke(String(decoding: bytes, as: UTF8.self))
+        guard let root = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              root["success"] as? Bool == true,
+              let config = root["data"],
+              JSONSerialization.isValidJSONObject(config) else { throw Failure.rejected }
+        let data = try JSONSerialization.data(withJSONObject: config, options: [.sortedKeys])
+        guard let json = String(data: data, encoding: .utf8) else { throw Failure.invalidResponse }
+        return json
     }
 }
