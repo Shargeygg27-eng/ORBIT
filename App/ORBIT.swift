@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(StealthSurfConnect)
+import StealthSurfConnect
+#endif
 import NetworkExtension
 import UIKit
 
@@ -12,6 +15,7 @@ struct Dashboard: View {
     @StateObject private var vpn = VPNController()
     @State private var tab = 0
     @State private var showImport = false
+    @State private var showStealthSurf = false
     private var connected: Bool { vpn.status == .connected }
     private var active: Bool { connected || vpn.status == .connecting || vpn.status == .reasserting }
     var body: some View {
@@ -67,6 +71,9 @@ struct Dashboard: View {
                             VStack(spacing: 12) {
                                 Text("Серверы").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
                                 Button { showImport = true } label: { Label("Добавить подписку", systemImage: "plus.circle").frame(maxWidth: .infinity).padding().orbitGlass() }
+                                #if canImport(StealthSurfConnect)
+                                Button { showStealthSurf = true } label: { Label("StealthSurf", systemImage: "network").frame(maxWidth: .infinity).padding().orbitGlass() }
+                                #endif
                                 ForEach(store.servers) { server in
                                     Button { store.selected = server.id; tab = 0 } label: {
                                         HStack { Image(systemName: "server.rack"); Text(server.name); Spacer(); if store.selected == server.id { Image(systemName: "checkmark.circle.fill") } }.padding().orbitGlass()
@@ -95,6 +102,18 @@ struct Dashboard: View {
             }
         }.foregroundStyle(.white).buttonStyle(.plain).preferredColorScheme(.dark)
         .task { try? await vpn.load() }
+        #if canImport(StealthSurfConnect)
+        .sheet(isPresented: $showStealthSurf) {
+            NavigationStack {
+                StealthSurfConsoleView(onConnection: { snapshot in
+                    try await MainActor.run {
+                        try store.importStealthSurf(configID: snapshot.configID, link: snapshot.connectionURL)
+                    }
+                })
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { showStealthSurf = false } } }
+            }
+        }
+        #endif
         .sheet(isPresented: $showImport) {
             NavigationStack {
                 Form {
