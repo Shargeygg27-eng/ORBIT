@@ -40,3 +40,16 @@ implemented or verified.
 - DoT is not exposed by the inspected upstream DNS server dispatcher. FakeDNS needs address-pool and destination restoration tests before a selectable option. Neither is presented as implemented.
 - Access logs disabled; core log level none by default, warnings opt-in. This is not a claim about OS logs or external servers.
 - Domain strategy and ordered rules are real configuration fields. Test generated config against the actual core and verify behavior on device.
+
+## Required release feature: ORBIT Intelligence chat
+
+Approved product requirement: a separate glass Intelligence button on the dashboard opens a native SwiftUI conversational assistant in the approved Dark Violet visual language.
+
+- Offline-first deterministic intent/action engine, available on all supported iOS devices (including those without Apple Intelligence). Russian UI and intent handling; explicit supported actions and graceful clarification for unknown requests.
+- Optional Foundation Models conversational layer on supported iOS versions and devices only, gated by runtime model availability. Do not require Apple Intelligence, external model APIs, accounts, or paid AI subscriptions. The deterministic layer remains functional when the model is unavailable.
+- Integrate typed, bounded tools with real app operations: connection status, selected profile, measured latency and reachability, DNS/IP/IPv6 diagnostics, server recommendations based on measured results, subscription refresh, routing review, connection error analysis, and configuration rollback when the corresponding underlying feature is implemented.
+- Read-only diagnostics by explicit request; show measurement time and unknown/unavailable values honestly. No fabricated test results or unsupported security assurances. Distinguish HTTP latency from ICMP and estimates from measurements.
+- Present an action preview and require explicit confirmation before changing DNS/routing, switching or reconnecting VPN, applying remote StealthSurf changes, or restoring configurations. Never execute arbitrary model-generated commands, scripts, or configuration.
+- No secrets in model context: exclude API keys, credentials, raw connection URIs, private config JSON and unredacted logs. No third-party AI calls or telemetry. Keep chat history ephemeral by default; allow clearing it.
+- Tests: unsupported intents, unavailable model fallback, stale/missing metrics, credential redaction, cancellation, confirmation gating, and correct dispatch to real app operations. Verify on supported physical devices before release.
+- Status: approved release requirement, not implemented yet. Do not expose demo results or inert action buttons in release.
