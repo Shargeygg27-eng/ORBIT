@@ -10,19 +10,26 @@ struct OrbitGlobe: UIViewRepresentable {
         view.scene = scene
         view.backgroundColor = .clear
         view.antialiasingMode = .multisampling4X
-        view.allowsCameraControl = true
+        view.allowsCameraControl = false
+        view.contentScaleFactor = UIScreen.main.scale
         let camera = SCNNode()
         camera.camera = SCNCamera()
         camera.camera?.fieldOfView = 39
-        camera.position = SCNVector3(0,0,4.2)
+        camera.position = SCNVector3(0,0,4.8)
         scene.rootNode.addChildNode(camera)
         view.pointOfView = camera
         let sphere = SCNSphere(radius: 1.15)
-        sphere.segmentCount = 128
+        sphere.segmentCount = 192
         let material = SCNMaterial()
         material.diffuse.contents = UIImage(named: "EarthDay") ?? Self.fallback()
         material.emission.contents = UIImage(named: "EarthNight") ?? UIColor.black
-        material.emission.intensity = 0.9
+        material.emission.intensity = 0.32
+        material.diffuse.minificationFilter = .linear
+        material.diffuse.magnificationFilter = .linear
+        material.diffuse.mipFilter = .linear
+        material.diffuse.maxAnisotropy = 8
+        material.emission.mipFilter = .linear
+        material.shininess = 0.15
         material.specular.contents = UIColor(white: 0.2, alpha: 1)
         sphere.materials = [material]
         let globe = SCNNode(geometry: sphere)
@@ -30,10 +37,11 @@ struct OrbitGlobe: UIViewRepresentable {
         globe.eulerAngles.y = -0.5
         scene.rootNode.addChildNode(globe)
         globe.runAction(.repeatForever(.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: 100)))
-        let ring = SCNTorus(ringRadius: 1.42, pipeRadius: 0.0025)
+        let ring = SCNTorus(ringRadius: 1.30, pipeRadius: 0.0025)
         let rm = SCNMaterial()
         rm.lightingModel = .constant
         rm.diffuse.contents = UIColor(white: 0.65, alpha: 0.45)
+        ring.ringSegmentCount = 192
         ring.materials = [rm]
         let orbit = SCNNode(geometry: ring)
         orbit.eulerAngles = SCNVector3(1.1, 0.1, -0.3)
@@ -54,12 +62,12 @@ struct OrbitGlobe: UIViewRepresentable {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 80
+        ambient.light?.intensity = 130
         scene.rootNode.addChildNode(ambient)
         let key = SCNNode()
         key.light = SCNLight()
         key.light?.type = .directional
-        key.light?.intensity = 350
+        key.light?.intensity = 480
         key.eulerAngles = SCNVector3(-0.7, -0.8, 0)
         scene.rootNode.addChildNode(key)
         view.isPlaying = true
