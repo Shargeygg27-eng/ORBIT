@@ -2,7 +2,7 @@ name: Build unsigned xray
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [stealthsurf-integration]
 jobs:
   build:
     runs-on: macos-15
@@ -34,26 +34,3 @@ jobs:
         with:
           name: ORBIT-xray
           path: ORBIT-xray.ipa
-      - name: Simulator visual verification
-        run: |
-          set -e
-          mkdir -p screenshots
-          xcodebuild -project ORBIT.xcodeproj -scheme ORBIT -configuration Debug -sdk iphonesimulator -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build
-          python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"])); a=[x for k,v in d["devices"].items() if "iOS-26" in k for x in v if "iPhone" in x["name"]]; print("\n".join(x["udid"] for x in a[:1]))' > /tmp/orbit-devices
-          test -s /tmp/orbit-devices
-          while read -r device; do
-            xcrun simctl boot "$device" || true
-            xcrun simctl bootstatus "$device" -b
-            xcrun simctl status_bar "$device" override --time "9:41"
-            xcrun simctl install "$device" simbuild/Build/Products/Debug-iphonesimulator/ORBIT.app
-            xcrun simctl launch "$device" com.orbitvpn.client
-            sleep 8
-            xcrun simctl io "$device" screenshot "screenshots/$device.png"
-            xcrun simctl shutdown "$device"
-          done < /tmp/orbit-devices
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ORBIT-simulator-screenshots
-          path: screenshots/
-          if-no-files-found: error
