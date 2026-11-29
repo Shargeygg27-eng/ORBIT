@@ -7,6 +7,8 @@ settings:
     SWIFT_VERSION: '5.0'
     CODE_SIGNING_ALLOWED: NO
 packages:
+  StealthSurfConnect:
+    path: StealthSurfConnect
   SwiftyXrayKit:
     url: https://github.com/dima-u/SwiftyXrayKit.git
     exactVersion: 1.1.0
@@ -25,6 +27,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/ORBIT.entitlements
     dependencies:
       - target: OrbitTunnel
+      - package: StealthSurfConnect
   OrbitTunnel:
     type: app-extension
     platform: iOS
