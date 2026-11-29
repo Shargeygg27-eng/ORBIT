@@ -9,6 +9,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
+      - name: Fetch Earth textures
+        run: |
+          mkdir -p App/Assets.xcassets/EarthDay.imageset App/Assets.xcassets/EarthNight.imageset
+          curl -fL --retry 3 https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg -o App/Assets.xcassets/EarthDay.imageset/earth.jpg
+          curl -fL --retry 3 https://www.solarsystemscope.com/textures/download/2k_earth_nightmap.jpg -o App/Assets.xcassets/EarthNight.imageset/earth.jpg
+          for name in EarthDay EarthNight; do
+            echo '{"images":[{"filename":"earth.jpg","idiom":"universal"}],"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/$name.imageset/Contents.json
+          done
+          echo '{"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/Contents.json
       - run: xcodegen generate
       - run: xcodebuild -resolvePackageDependencies -project ORBIT.xcodeproj -scheme ORBIT
       - run: xcodebuild -project ORBIT.xcodeproj -scheme ORBIT -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
