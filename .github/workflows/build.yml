@@ -17,8 +17,8 @@ jobs:
       - name: Prepare Natural Earth geography and icon
         run: |
           mkdir -p App/Assets.xcassets
-          curl -fL --retry 3 https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson -o /tmp/countries.json
-          python3 -c 'import json; d=json.load(open("/tmp/countries.json")); paths=[ring for f in d["features"] for poly in ([f["geometry"]["coordinates"]] if f["geometry"]["type"]=="Polygon" else f["geometry"]["coordinates"]) for ring in poly]; json.dump(paths,open("App/Borders.json","w"))'
+          curl -fL --retry 3 https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_coastline.geojson -o /tmp/countries.json
+          python3 -c 'import json; d=json.load(open("/tmp/countries.json")); paths=[line for f in d["features"] for line in ([f["geometry"]["coordinates"]] if f["geometry"]["type"]=="LineString" else f["geometry"]["coordinates"]) if len(line)>25]; json.dump(paths,open("App/Borders.json","w"))'
           echo '{"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/Contents.json
           mkdir -p App/Assets.xcassets/AppIcon.appiconset
           swift -e 'import AppKit; let s = NSSize(width:1024,height:1024); let im = NSImage(size:s); im.lockFocus(); NSColor.black.setFill(); NSBezierPath(rect:NSRect(origin:.zero,size:s)).fill(); NSColor.white.setStroke(); let p = NSBezierPath(ovalIn:NSRect(x:192,y:192,width:640,height:640)); p.lineWidth=28; p.stroke(); NSColor.systemRed.setFill(); NSBezierPath(ovalIn:NSRect(x:720,y:690,width:84,height:84)).fill(); im.unlockFocus(); let rep = NSBitmapImageRep(data:im.tiffRepresentation!)!; try rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"App/Assets.xcassets/AppIcon.appiconset/icon.png"))'
@@ -39,7 +39,7 @@ jobs:
           set -e
           mkdir -p screenshots
           xcodebuild -project ORBIT.xcodeproj -scheme ORBIT -configuration Debug -sdk iphonesimulator -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build
-          python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"])); a=[x for v in d["devices"].values() for x in v if "iPhone" in x["name"]]; print("\n".join(x["udid"] for x in a[:1]))' > /tmp/orbit-devices
+          python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"])); a=[x for k,v in d["devices"].items() if "iOS-26" in k for x in v if "iPhone" in x["name"]]; print("\n".join(x["udid"] for x in a[:1]))' > /tmp/orbit-devices
           test -s /tmp/orbit-devices
           while read -r device; do
             xcrun simctl boot "$device" || true

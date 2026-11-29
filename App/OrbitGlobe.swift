@@ -14,12 +14,21 @@ struct OrbitGlobe: UIViewRepresentable {
         let camera = SCNNode()
         camera.camera = SCNCamera()
         camera.camera?.usesOrthographicProjection = true
-        camera.camera?.orthographicScale = 1.36
+        camera.camera?.orthographicScale = 1.15
         camera.position = SCNVector3(0,0,5)
         scene.rootNode.addChildNode(camera)
         view.pointOfView = camera
         let globe = SCNNode()
         scene.rootNode.addChildNode(globe)
+        let depthSphere = SCNSphere(radius: 0.995)
+        depthSphere.segmentCount = 128
+        let depthMaterial = SCNMaterial()
+        depthMaterial.colorBufferWriteMask = []
+        depthMaterial.writesToDepthBuffer = true
+        depthSphere.materials = [depthMaterial]
+        let depthNode = SCNNode(geometry: depthSphere)
+        depthNode.renderingOrder = -10
+        scene.rootNode.addChildNode(depthNode)
         func point(_ lon: Double, _ lat: Double, _ radius: Double = 1.0) -> SCNVector3 {
             let a = lat * Double.pi / 180, b = lon * Double.pi / 180
             return SCNVector3(Float(radius*cos(a)*sin(b)),Float(radius*sin(a)),Float(radius*cos(a)*cos(b)))
@@ -45,16 +54,16 @@ struct OrbitGlobe: UIViewRepresentable {
         if let url = Bundle.main.url(forResource: "Borders", withExtension: "json"),
            let data = try? Data(contentsOf: url),
            let paths = try? JSONDecoder().decode([[[Double]]].self, from: data) {
-            lines(paths.map { $0.filter { $0.count >= 2 }.map { point($0[0], $0[1], 1.002) } }, alpha: 0.85)
+            lines(paths.map { $0.filter { $0.count >= 2 }.map { point($0[0], $0[1], 1.002) } }, alpha: 0.72)
         }
         var grid = [[SCNVector3]]()
-        for lat in stride(from: -75, through: 75, by: 15) {
+        for lat in stride(from: -60, through: 60, by: 30) {
             grid.append((-180...180).map { point(Double($0), Double(lat)) })
         }
-        for lon in stride(from: -180, to: 180, by: 15) {
+        for lon in stride(from: -180, to: 180, by: 45) {
             grid.append((-90...90).map { point(Double(lon), Double($0)) })
         }
-        lines(grid, alpha: 0.13)
+        lines(grid, alpha: 0.045)
         let rim = SCNTorus(ringRadius: 1, pipeRadius: 0.003)
         rim.ringSegmentCount = 256
         rim.firstMaterial?.lightingModel = .constant
@@ -63,12 +72,12 @@ struct OrbitGlobe: UIViewRepresentable {
         rimNode.eulerAngles.x = Float.pi/2
         scene.rootNode.addChildNode(rimNode)
         for (lat,lon) in [(52.2,21.0),(50.1,8.7),(51.5,-0.1),(40.7,-74.0),(35.7,139.7),(1.3,103.8)] {
-            let dot = SCNNode(geometry: SCNSphere(radius: 0.016))
+            let dot = SCNNode(geometry: SCNSphere(radius: 0.012))
             dot.geometry?.firstMaterial?.lightingModel = .constant
             dot.geometry?.firstMaterial?.diffuse.contents = UIColor.systemRed
             dot.position = point(lon,lat,1.012)
             globe.addChildNode(dot)
-            let halo = SCNNode(geometry: SCNSphere(radius: 0.035))
+            let halo = SCNNode(geometry: SCNSphere(radius: 0.027))
             halo.geometry?.firstMaterial?.lightingModel = .constant
             halo.geometry?.firstMaterial?.diffuse.contents = UIColor.red.withAlphaComponent(0.17)
             halo.geometry?.firstMaterial?.writesToDepthBuffer = false
