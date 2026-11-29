@@ -90,3 +90,17 @@ jobs:
           xcodebuild -resolvePackageDependencies -project ORBIT.xcodeproj -scheme ORBIT
       - name: Compile ORBIT with combined core
         run: xcodebuild -project ORBIT.xcodeproj -scheme ORBIT -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/ORBIT.app"
+          test -d "$APP"
+          mkdir -p Payload
+          ditto "$APP" "Payload/ORBIT.app"
+          /usr/bin/zip -qry ORBIT-xray-test.ipa Payload
+          unzip -l ORBIT-xray-test.ipa | head -40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ORBIT-xray-test-IPA
+          path: ORBIT-xray-test.ipa
+          if-no-files-found: error
