@@ -1,13 +1,25 @@
 import Foundation
+import OrbitCore
 
-/// Transport is injected so the API can be tested independently of gomobile.
+/// Thin, typed wrapper around libXray's exported API v3.
+/// The existing SwiftyXrayKit packet bridge remains active until the new
+/// combined framework passes on-device TCP/UDP/DNS and lifecycle tests.
 struct XrayV3API {
     enum Failure: Error {
         case invalidResponse
         case rejected
     }
+
     private let invoke: (String) -> String
+
     init(invoke: @escaping (String) -> String) { self.invoke = invoke }
+
+    /// Uses the gomobile-exported LibXrayInvoke entry point.
+    init() {
+        self.invoke = { request in
+            LibXrayInvoke(request)
+        }
+    }
 
     private struct Request<P: Encodable>: Encodable {
         let apiVersion = 3
@@ -17,6 +29,7 @@ struct XrayV3API {
     private struct Response<T: Decodable>: Decodable {
         let success: Bool
         let data: T?
+        let error: String?
     }
     private struct Empty: Codable {}
     private struct Config: Encodable { let xrayJson: String }
@@ -29,11 +42,11 @@ struct XrayV3API {
         let bytes = try JSONEncoder().encode(Request(method: method, payload: payload))
         let raw = invoke(String(decoding: bytes, as: UTF8.self))
         let response = try JSONDecoder().decode(Response<T>.self, from: Data(raw.utf8))
-        // Do not surface raw core errors: they can contain credentials.
         guard response.success else { throw Failure.rejected }
         guard let value = response.data else { throw Failure.invalidResponse }
         return value
     }
+
     func version() throws -> String {
         try call("xrayVersion", Empty(), as: Version.self).version
     }
