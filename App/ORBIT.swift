@@ -17,7 +17,7 @@ struct Dashboard: View {
         GeometryReader { geo in
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
-            let globeHeight = max(80, min(geo.size.width * 0.98, geo.size.height - 350))
+            let globeHeight = max(80, min(geo.size.width * 0.80, geo.size.height - 410))
             ZStack {
                 Color.black.ignoresSafeArea()
                 Canvas { ctx, size in
@@ -41,7 +41,7 @@ struct Dashboard: View {
                                 OrbitGlobe(connected: connected).frame(height: globeHeight)
                                 HStack(spacing: 9) {
                                     Circle().fill(connected ? .white : .gray).frame(width: 8, height: 8)
-                                    Text(connected ? "VPN подключён" : active ? "Подключение…" : "VPN не подключён").font(.system(size: 17, weight: .medium))
+                                    Text(connected ? "VPN подключён" : active ? "Подключение…" : "VPN не подключён").font(.system(size: 17, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                                 }
                                 Button { Task { await vpn.toggle(link: store.link) } } label: {
                                     Label(active ? "Отключить" : "Подключить", systemImage: "power")
@@ -55,7 +55,7 @@ struct Dashboard: View {
                                         Text(store.servers.first { $0.id == store.selected }?.name ?? "Выбрать сервер").lineLimit(1)
                                         Spacer()
                                         Image(systemName: "chevron.right").font(.caption)
-                                    }.font(.system(size: 13)).padding(8).background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
+                                    }.font(.system(size: 15)).padding(12).background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
                                 }
                                 if !vpn.errorMessage.isEmpty { Text(vpn.errorMessage).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
                                 HStack(spacing: 8) {
