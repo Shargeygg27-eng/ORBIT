@@ -17,15 +17,16 @@ struct Dashboard: View {
         GeometryReader { geo in
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
-            let globeHeight = max(80, min(geo.size.width * 0.80, geo.size.height - 410))
+            let globeHeight = max(80, min(geo.size.width * 0.94, geo.size.height - 300))
             ZStack {
                 Color.black.ignoresSafeArea()
                 Canvas { ctx, size in
-                    for i in 0..<240 {
-                        let x = Double((i * 7919) % 1009) / 1009 * size.width
-                        let y = Double((i * 3571) % 1013) / 1013 * size.height
-                        let r = i % 17 == 0 ? 1.5 : 0.6
-                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)), with: .color(.white.opacity(i % 17 == 0 ? 0.65 : 0.22)))
+                    for i in 0..<3 {
+                        let d = size.width * 2.2
+                        let rect = CGRect(x: i == 1 ? size.width * 0.42 : -d * 0.75, y: CGFloat(i) * size.height * 0.48 - d * 0.8, width: d, height: d)
+                        let path = Path(ellipseIn: rect)
+                        ctx.stroke(path, with: .color(.white.opacity(0.035)), lineWidth: 9)
+                        ctx.stroke(path, with: .color(.white.opacity(0.22)), lineWidth: 0.8)
                     }
                 }.ignoresSafeArea().allowsHitTesting(false)
                 VStack(spacing: compact ? 7 : 12) {
@@ -45,9 +46,8 @@ struct Dashboard: View {
                                 }
                                 Button { Task { await vpn.toggle(link: store.link) } } label: {
                                     Label(active ? "Отключить" : "Подключить", systemImage: "power")
-                                        .font(.system(size: 17, weight: .regular)).frame(maxWidth: .infinity).frame(height: 48)
-                                        .background(Color.white.opacity(0.035), in: Capsule())
-                                        .overlay(Capsule().strokeBorder(.white.opacity(0.55), lineWidth: 0.8))
+                                        .font(.system(size: 17, weight: .regular)).frame(maxWidth: .infinity).frame(height: compact ? 54 : 62)
+                                        .orbitGlass()
                                 }.padding(.horizontal, 12)
                                 Button { tab = 1 } label: {
                                     HStack {
@@ -55,25 +55,19 @@ struct Dashboard: View {
                                         Text(store.servers.first { $0.id == store.selected }?.name ?? "Выбрать сервер").lineLimit(1)
                                         Spacer()
                                         Image(systemName: "chevron.right").font(.caption)
-                                    }.font(.system(size: 15)).padding(12).background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
+                                    }.font(.system(size: 16)).padding(16).orbitGlass()
                                 }
                                 if !vpn.errorMessage.isEmpty { Text(vpn.errorMessage).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
-                                HStack(spacing: 8) {
-                                    metric("IP", metrics.ip, "location")
-                                    metric("Пинг HTTP", metrics.latency, "arrow.left.arrow.right")
-                                    metric("Скорость", metrics.speed, "speedometer")
-                                }
-                                Button(metrics.busy ? "Измерение…" : "Проверить соединение") { Task { await metrics.measure() } }.font(.caption).foregroundStyle(.secondary).disabled(metrics.busy || !connected)
-                                if !metrics.message.isEmpty { Text(metrics.message).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
+
                             }.frame(maxHeight: .infinity)
                     } else if tab == 1 || tab == 2 {
                         ScrollView {
                             VStack(spacing: 12) {
                                 Text(tab == 1 ? "Серверы" : "Профили").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
-                                Button { showImport = true } label: { Label("Добавить подписку", systemImage: "plus.circle").frame(maxWidth: .infinity).padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18)) }
+                                Button { showImport = true } label: { Label("Добавить подписку", systemImage: "plus.circle").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 ForEach(store.servers) { server in
                                     Button { store.selected = server.id; tab = 0 } label: {
-                                        HStack { Image(systemName: "server.rack"); Text(server.name); Spacer(); if store.selected == server.id { Image(systemName: "checkmark.circle.fill") } }.padding().background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                                        HStack { Image(systemName: "server.rack"); Text(server.name); Spacer(); if store.selected == server.id { Image(systemName: "checkmark.circle.fill") } }.padding().orbitGlass()
                                     }
                                 }
                             }
@@ -95,7 +89,7 @@ struct Dashboard: View {
                         nav(1, "server.rack", "Серверы")
                         nav(2, "list.bullet", "Профили")
                         nav(3, "gearshape", "Настройки")
-                    }.padding(5).background(Color.white.opacity(0.035), in: Capsule()).overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 0.7))
+                    }.padding(5).orbitGlass()
                 }.frame(maxWidth: 600).padding(.horizontal, inset).padding(.vertical, compact ? 3 : 6)
             }
         }.foregroundStyle(.white).buttonStyle(.plain).preferredColorScheme(.dark)
@@ -114,7 +108,7 @@ struct Dashboard: View {
         }
     }
     func iconTile(_ icon: String) -> some View {
-        Image(systemName: icon).font(.system(size: 17, weight: .light)).frame(width: 40, height: 40).background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+        Image(systemName: icon).font(.system(size: 17, weight: .light)).frame(width: 40, height: 40).orbitGlass()
     }
     func nav(_ index: Int, _ icon: String, _ label: String) -> some View {
         Button { tab = index } label: {
@@ -127,6 +121,17 @@ struct Dashboard: View {
             Image(systemName: icon).font(.system(size: 20, weight: .light))
             Text(name).font(.caption2).foregroundStyle(.secondary)
             Text(value).font(.caption2.monospaced()).lineLimit(2).minimumScaleFactor(0.55)
-        }.frame(maxWidth: .infinity).padding(.vertical, 8).background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 19)).overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(.white.opacity(0.13), lineWidth: 0.7))
+        }.frame(maxWidth: .infinity).padding(.vertical, 8).orbitGlass()
+    }
+}
+
+private extension View {
+    @ViewBuilder func orbitGlass() -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            self.background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 0.8))
+        }
     }
 }

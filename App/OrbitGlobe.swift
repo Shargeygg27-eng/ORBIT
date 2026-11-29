@@ -10,74 +10,74 @@ struct OrbitGlobe: UIViewRepresentable {
         view.scene = scene
         view.backgroundColor = .clear
         view.antialiasingMode = .multisampling4X
-        view.allowsCameraControl = false
-        view.contentScaleFactor = UIScreen.main.scale
+        view.isOpaque = false
         let camera = SCNNode()
         camera.camera = SCNCamera()
-        camera.camera?.fieldOfView = 39
-        camera.position = SCNVector3(0,0,4.8)
+        camera.camera?.usesOrthographicProjection = true
+        camera.camera?.orthographicScale = 1.36
+        camera.position = SCNVector3(0,0,5)
         scene.rootNode.addChildNode(camera)
         view.pointOfView = camera
-        let sphere = SCNSphere(radius: 1.15)
-        sphere.segmentCount = 192
-        let material = SCNMaterial()
-        material.diffuse.contents = UIImage(named: "EarthDay") ?? Self.fallback()
-        material.emission.contents = UIImage(named: "EarthNight") ?? UIColor.black
-        material.emission.intensity = 0.32
-        material.diffuse.minificationFilter = .linear
-        material.diffuse.magnificationFilter = .linear
-        material.diffuse.mipFilter = .linear
-        material.diffuse.maxAnisotropy = 8
-        material.emission.mipFilter = .linear
-        material.shininess = 0.15
-        material.specular.contents = UIColor(white: 0.2, alpha: 1)
-        sphere.materials = [material]
-        let globe = SCNNode(geometry: sphere)
-        globe.eulerAngles.x = 0.15
-        globe.eulerAngles.y = -0.5
+        let globe = SCNNode()
         scene.rootNode.addChildNode(globe)
-        globe.runAction(.repeatForever(.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: 100)))
-        let ring = SCNTorus(ringRadius: 1.30, pipeRadius: 0.0025)
-        let rm = SCNMaterial()
-        rm.lightingModel = .constant
-        rm.diffuse.contents = UIColor(white: 0.65, alpha: 0.45)
-        ring.ringSegmentCount = 192
-        ring.materials = [rm]
-        let orbit = SCNNode(geometry: ring)
-        orbit.eulerAngles = SCNVector3(1.1, 0.1, -0.3)
-        scene.rootNode.addChildNode(orbit)
-        for (lat, lon) in [(52.2,21.0),(50.1,8.7),(51.5,-0.1),(40.7,-74.0),(35.7,139.7),(1.3,103.8)] {
+        func point(_ lon: Double, _ lat: Double, _ radius: Double = 1.0) -> SCNVector3 {
             let a = lat * Double.pi / 180, b = lon * Double.pi / 180
-            let dot = SCNNode(geometry: SCNSphere(radius: 0.018))
+            return SCNVector3(Float(radius*cos(a)*sin(b)),Float(radius*sin(a)),Float(radius*cos(a)*cos(b)))
+        }
+        func lines(_ paths: [[SCNVector3]], alpha: CGFloat) {
+            var vertices = [SCNVector3]()
+            var indices = [Int32]()
+            for path in paths where path.count > 1 {
+                let start = Int32(vertices.count)
+                vertices.append(contentsOf: path)
+                for i in 1..<path.count { indices.append(start + Int32(i-1)); indices.append(start + Int32(i)) }
+            }
+            guard !indices.isEmpty else { return }
+            let data = indices.withUnsafeBufferPointer { Data(buffer: $0) }
+            let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices)], elements: [SCNGeometryElement(data: data, primitiveType: .line, primitiveCount: indices.count/2, bytesPerIndex: 4)])
+            let mat = SCNMaterial()
+            mat.lightingModel = .constant
+            mat.diffuse.contents = UIColor.white.withAlphaComponent(alpha)
+            mat.writesToDepthBuffer = false
+            geometry.materials = [mat]
+            globe.addChildNode(SCNNode(geometry: geometry))
+        }
+        if let url = Bundle.main.url(forResource: "Borders", withExtension: "json"),
+           let data = try? Data(contentsOf: url),
+           let paths = try? JSONDecoder().decode([[[Double]]].self, from: data) {
+            lines(paths.map { $0.filter { $0.count >= 2 }.map { point($0[0], $0[1], 1.002) } }, alpha: 0.85)
+        }
+        var grid = [[SCNVector3]]()
+        for lat in stride(from: -75, through: 75, by: 15) {
+            grid.append((-180...180).map { point(Double($0), Double(lat)) })
+        }
+        for lon in stride(from: -180, to: 180, by: 15) {
+            grid.append((-90...90).map { point(Double(lon), Double($0)) })
+        }
+        lines(grid, alpha: 0.13)
+        let rim = SCNTorus(ringRadius: 1, pipeRadius: 0.003)
+        rim.ringSegmentCount = 256
+        rim.firstMaterial?.lightingModel = .constant
+        rim.firstMaterial?.diffuse.contents = UIColor.white.withAlphaComponent(0.7)
+        let rimNode = SCNNode(geometry: rim)
+        rimNode.eulerAngles.x = Float.pi/2
+        scene.rootNode.addChildNode(rimNode)
+        for (lat,lon) in [(52.2,21.0),(50.1,8.7),(51.5,-0.1),(40.7,-74.0),(35.7,139.7),(1.3,103.8)] {
+            let dot = SCNNode(geometry: SCNSphere(radius: 0.016))
             dot.geometry?.firstMaterial?.lightingModel = .constant
             dot.geometry?.firstMaterial?.diffuse.contents = UIColor.systemRed
-            dot.position = SCNVector3(Float(1.16*cos(a)*sin(b)),Float(1.16*sin(a)),Float(1.16*cos(a)*cos(b)))
+            dot.position = point(lon,lat,1.012)
             globe.addChildNode(dot)
-            let halo = SCNNode(geometry: SCNSphere(radius: 0.037))
+            let halo = SCNNode(geometry: SCNSphere(radius: 0.035))
             halo.geometry?.firstMaterial?.lightingModel = .constant
-            halo.geometry?.firstMaterial?.diffuse.contents = UIColor.red.withAlphaComponent(0.18)
+            halo.geometry?.firstMaterial?.diffuse.contents = UIColor.red.withAlphaComponent(0.17)
             halo.geometry?.firstMaterial?.writesToDepthBuffer = false
             dot.addChildNode(halo)
         }
-        let ambient = SCNNode()
-        ambient.light = SCNLight()
-        ambient.light?.type = .ambient
-        ambient.light?.intensity = 130
-        scene.rootNode.addChildNode(ambient)
-        let key = SCNNode()
-        key.light = SCNLight()
-        key.light?.type = .directional
-        key.light?.intensity = 480
-        key.eulerAngles = SCNVector3(-0.7, -0.8, 0)
-        scene.rootNode.addChildNode(key)
+        globe.eulerAngles.y = -0.25
+        globe.runAction(.repeatForever(.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: 100)))
         view.isPlaying = true
         return view
     }
     func updateUIView(_ view: SCNView, context: Context) {}
-    static func fallback() -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 1024, height: 512)).image { ctx in
-            UIColor(red: 0.025, green: 0.045, blue: 0.075, alpha: 1).setFill()
-            ctx.fill(CGRect(x: 0,y: 0,width: 1024,height: 512))
-        }
-    }
 }
