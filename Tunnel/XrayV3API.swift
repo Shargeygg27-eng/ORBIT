@@ -33,6 +33,8 @@ struct XrayV3API {
     }
     private struct Empty: Codable {}
     private struct Config: Encodable { let xrayJson: String }
+    private struct FreePortsRequest: Encodable { let count: Int; let excludePorts: [Int] = [] }
+    private struct FreePorts: Decodable { let ports: [Int] }
     private struct Version: Decodable { let version: String }
     private struct State: Decodable { let running: Bool }
     private struct Subscription: Encodable { let text: String }
@@ -72,6 +74,11 @@ struct XrayV3API {
     func start(json: String) throws {
         try validate(json: json)
         _ = try call("runXray", Config(xrayJson: json), as: Empty.self)
+    }
+    func freePort() throws -> Int {
+        let response: FreePorts = try call("getFreePorts", FreePortsRequest(count: 1), as: FreePorts.self)
+        guard let port = response.ports.first, (1...65535).contains(port) else { throw Failure.invalidResponse }
+        return port
     }
     func stop() throws {
         _ = try call("stopXray", Empty(), as: Empty.self)
