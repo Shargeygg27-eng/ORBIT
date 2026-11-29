@@ -3,7 +3,7 @@ import NetworkExtension
 import SwiftyXrayKit
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    private var engine: XrayBridge?
+    private var engine: XRayTunnel?
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let link = options?["serverLink"] as? String, link.hasPrefix("vless://") || link.hasPrefix("vmess://") else {
             completionHandler(NSError(domain: "ORBIT", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing supported server link"]))
@@ -22,21 +22,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         setTunnelNetworkSettings(settings) { [weak self] error in
             if let error = error { completionHandler(error); return }
             guard let self = self else { completionHandler(NSError(domain: "ORBIT", code: 2)); return }
+            Task {
             do {
                 let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                let bridge = XrayBridge(packetFlow: self.packetFlow)
+                let bridge = XRayTunnel(packetFlow: self.packetFlow)
                 self.engine = bridge
-                try bridge.start(config: .url(link), dataDir: directory, finalConfigPath: directory.appendingPathComponent("config.json"), preset: .mobile)
+                try await bridge.run(dataDir: directory, config: .url(link), finalConfigPath: directory.appendingPathComponent("config.json"))
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent("config.json"))
                 completionHandler(nil)
             } catch {
-                self.engine?.stop(); self.engine = nil
+                await self.engine?.stop(); self.engine = nil
                 completionHandler(error)
+            }
             }
         }
     }
     override func stopTunnel(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
-        engine?.stop(); engine = nil; completionHandler()
+        Task { await engine?.stop(); engine = nil; completionHandler() }
     }
 }
