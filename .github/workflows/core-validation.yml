@@ -1,9 +1,6 @@
 name: Validate Xray 26.11.9
 on:
   workflow_dispatch:
-  push:
-    branches: [orbit-premium]
-    paths: ['.github/workflows/core-validation.yml']
 permissions:
   contents: read
 jobs:

@@ -1,9 +1,6 @@
 name: Combined Xray core
 on:
   workflow_dispatch:
-  push:
-    branches: [orbit-premium]
-    paths: ['.github/workflows/combined-core.yml', 'project.yml', 'Tunnel/**', 'Shared/**', 'App/**', 'StealthSurfConnect/**', 'CoreBuild/*Checks.swift']
 concurrency:
   group: orbit-premium-build
   cancel-in-progress: true
