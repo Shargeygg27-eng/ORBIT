@@ -47,6 +47,12 @@ struct OrbitMapMarker: Hashable {
     let location: OrbitMapLocation
 }
 
+// VoiceOver can activate the same action as tapping the globe.
+private final class OrbitPowerSceneView: SCNView {
+    var activatePower: (() -> Bool)?
+    override func accessibilityActivate() -> Bool { activatePower?() ?? super.accessibilityActivate() }
+}
+
 struct OrbitGlobe: UIViewRepresentable {
     let connected: Bool
     var motion = true
@@ -56,6 +62,10 @@ struct OrbitGlobe: UIViewRepresentable {
     var selected: UUID? = nil
     var interactive = true
     var rebirthToken = 0
+    var powerEnabled = true
+    var powerLabel = "VPN"
+    var powerValue = ""
+    var onPower: (() -> Void)? = nil
     var onInteract: () -> Void = {}
     var onSelect: (UUID) -> Void = { _ in }
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -70,6 +80,8 @@ struct OrbitGlobe: UIViewRepresentable {
         var pinchActive = false
         var suspended = false
         var resumeWork: DispatchWorkItem?
+        var powerEnabled = true
+        var onPower: (() -> Void)?
         var onInteract: () -> Void = {}
         var onSelect: (UUID) -> Void = { _ in }
         weak var view: SCNView?
@@ -88,17 +100,30 @@ struct OrbitGlobe: UIViewRepresentable {
                 guard let self else { return }
                 self.suspended = false
                 self.view?.isUserInteractionEnabled = self.interactive
+                self.view?.accessibilityTraits = self.powerEnabled ? [.button] : [.button, .notEnabled]
                 self.setSpin(self.autoMotion)
             }
             view.isUserInteractionEnabled = !rebirth.running && interactive
+            if rebirth.running { view.accessibilityTraits = [.button, .notEnabled] }
             view.isPlaying = true
         }
+        @discardableResult
+        func requestPower() -> Bool {
+            guard interactive, powerEnabled, !rebirth.running, !panActive, !pinchActive, let onPower else { return false }
+            onPower()
+            return true
+        }
         @objc func tap(_ gesture: UITapGestureRecognizer) {
-            guard interactive, let view else { return }
-            // Only choose frontmost visible red marker, not a marker behind the planet.
-            guard let hit = view.hitTest(gesture.location(in: view), options: nil).first,
-                  let name = hit.node.name, let id = UUID(uuidString: name) else { return }
-            onSelect(id)
+            guard gesture.state == .ended, interactive, !rebirth.running, let view else { return }
+            // Ignore cloud/rim overlays. A front-facing marker still selects its server.
+            // A tap on the Earth itself toggles VPN; empty space is inert.
+            let hits = view.hitTest(gesture.location(in: view), options: nil)
+            guard let hit = hits.first(where: { $0.node === globe || $0.node.parent === points }) else { return }
+            if hit.node.parent === points, let name = hit.node.name, let id = UUID(uuidString: name) {
+                onSelect(id)
+            } else if hit.node === globe {
+                requestPower()
+            }
         }
         func setSpin(_ enabled: Bool) {
             if rotation != enabled {
@@ -219,7 +244,8 @@ struct OrbitGlobe: UIViewRepresentable {
             elements: [.init(data: bytes, primitiveType: .triangles, primitiveCount: indices.count/3, bytesPerIndex: 4)])
     }
     func makeUIView(context: Context) -> SCNView {
-        let c = context.coordinator, view = SCNView(), scene = SCNScene()
+        let c = context.coordinator, view = OrbitPowerSceneView(), scene = SCNScene()
+        view.activatePower = { [weak c] in c?.requestPower() ?? false }
         // A recreated dashboard must not replay an old connection animation.
         c.lastRebirthToken = rebirthToken
         c.view = view; view.scene = scene; view.backgroundColor = .clear
@@ -272,7 +298,13 @@ struct OrbitGlobe: UIViewRepresentable {
     }
     func updateUIView(_ view: SCNView, context: Context) {
         let c = context.coordinator; c.onSelect = onSelect; c.onInteract = onInteract; c.interactive = interactive
+        c.onPower = onPower; c.powerEnabled = powerEnabled
         view.isUserInteractionEnabled = interactive && !c.rebirth.running
+        view.isAccessibilityElement = onPower != nil && interactive
+        view.accessibilityLabel = powerLabel
+        view.accessibilityValue = powerValue
+        view.accessibilityHint = "Двойное касание переключает VPN. Серверы доступны в меню локаций."
+        view.accessibilityTraits = powerEnabled && !c.rebirth.running ? [.button] : [.button, .notEnabled]
         let strength = max(0,min(1,glow))
         c.surface.diffuse.intensity = celestial ? (connected ? 0.85 : 0.56) : (connected ? 0.65 : 0.43)
         c.surface.emission.intensity = celestial ? (connected ? 0.85 : 0.60) : 0.35

@@ -33,6 +33,7 @@ struct Dashboard: View {
     @State private var sortByDelay = false
     @State private var globeFocus: UUID?
     @State private var rebirthToken = 0
+    @State private var globePowerInFlight = false
     @State private var mapEditing: OrbitServer?
     @State private var mapCountry = "auto"
     @AppStorage("orbit.studio.haptics") private var haptics = true
@@ -70,14 +71,24 @@ struct Dashboard: View {
     @State private var showSecurity = false
     private var connected: Bool { vpn.status == .connected }
     private var active: Bool { connected || vpn.status == .connecting || vpn.status == .reasserting }
+    private var globePowerEnabled: Bool { !globePowerInFlight && !(adaptive.busy && !active) && vpn.status != .disconnecting }
+    private var globeStatus: String {
+        switch vpn.status {
+        case .connected: return "VPN включён"
+        case .connecting: return "Подключение…"
+        case .reasserting: return "Восстановление…"
+        case .disconnecting: return "Отключение…"
+        default: return globePowerInFlight ? "Подключение…" : "VPN выключен"
+        }
+    }
     var body: some View {
         GeometryReader { geo in
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
-            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 306))
+            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 246))
             let introCenter = geo.size.height * 0.39
-            let powerSize: CGFloat = compact ? 76 : 86
-            let freeSpace = max(0, geo.size.height - (compact ? 3 : 6) - 54 - globeHeight - powerSize - 12 - 136)
+            let statusHeight: CGFloat = 28
+            let freeSpace = max(0, geo.size.height - (compact ? 3 : 6) - 54 - globeHeight - statusHeight - 10 - 136)
             let globeHomeCenter = CGFloat(54) + (compact ? 3 : 6) + freeSpace * 0.5 + globeHeight / 2
             let introShift = introCenter - globeHomeCenter
             ZStack {
@@ -91,15 +102,19 @@ struct Dashboard: View {
                         VStack(spacing: 0) {
                             homeHeader.opacity(introHolding ? 0 : 1)
                             Spacer(minLength: 0)
-                            OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active && !expandedLocations && !showIntelligence && !showStealthSurf && !showImport && !showSubscriptions && !showEngine && !showNetworkSettings && !showTransport && !showAdaptive && !showSecurity && !showStudio && !showHistory, celestial: appearance.theme == .celestial, glow: appearance.intensity, markers: introHolding ? [] : mapMarkers, selected: globeFocus, interactive: !introPresented && !expandedLocations, rebirthToken: rebirthToken, onInteract: { globeFocus = nil }, onSelect: { id in store.selected = id; globeFocus = id })
+                            OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active && !expandedLocations && !showIntelligence && !showStealthSurf && !showImport && !showSubscriptions && !showEngine && !showNetworkSettings && !showTransport && !showAdaptive && !showSecurity && !showStudio && !showHistory, celestial: appearance.theme == .celestial, glow: appearance.intensity, markers: introHolding ? [] : mapMarkers, selected: globeFocus, interactive: !introPresented && !expandedLocations, rebirthToken: rebirthToken, powerEnabled: globePowerEnabled, powerLabel: active ? "Отключить VPN" : "Подключить VPN", powerValue: globeStatus, onPower: toggleGlobeVPN, onInteract: { globeFocus = nil }, onSelect: { id in store.selected = id; globeFocus = id })
                                 .frame(height: globeHeight)
                                 .background { Circle().strokeBorder(Color(red: 0.58, green: 0.70, blue: 0.86).opacity(0.18 * appearance.intensity), lineWidth: 7).blur(radius: 17).padding(globeHeight * 0.10).allowsHitTesting(false) }
                                 .scaleEffect(introHolding ? 1.04 : 1)
                                 .offset(y: introHolding ? introShift : 0)
                                 .opacity(introHolding && !introRevealed ? 0 : 1)
                                 .zIndex(introPresented ? 2 : 0)
-                            powerButton(size: powerSize)
-                                .padding(.top, 12).opacity(introHolding ? 0 : 1)
+                            Text(globeStatus)
+                                .font(.system(size: 12, weight: .medium)).tracking(0.7)
+                                .foregroundStyle(Color.white.opacity(connected ? 0.92 : 0.50))
+                                .frame(height: statusHeight).padding(.top, 10)
+                                .opacity(introHolding ? 0 : 1).allowsHitTesting(false)
+                                .accessibilityHidden(true)
                             Spacer(minLength: 0)
                         }
                         .frame(maxWidth: 600, maxHeight: .infinity)
@@ -291,29 +306,22 @@ struct Dashboard: View {
             }.padding(.horizontal, 10)
         }.frame(height: 54).frame(maxWidth: .infinity)
     }
-    private func powerButton(size: CGFloat) -> some View {
-        Button {
-            if haptics { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
-            if !active && store.link.isEmpty { toggleLocations(true); return }
-            if !active && appearance.motion && !ProcessInfo.processInfo.isLowPowerModeEnabled { rebirthToken &+= 1 }
-            Task {
-                if !active && autoSelect, let kind = adaptive.networkKind, let best = store.recommended(mode: .init(rawValue: adaptiveMode) ?? .stability, network: kind) {
-                    store.selected = best.id
-                }
-                let plan = !active && failover && adaptive.networkKind != nil ? store.failoverPlan(mode: .init(rawValue: adaptiveMode) ?? .stability, network: adaptive.networkKind) : nil
-                await vpn.toggle(link: store.link, plan: plan, profileID: store.selected)
+    // The Earth is now the sole VPN power control on the dashboard.
+    private func toggleGlobeVPN() {
+        guard globePowerEnabled, !introPresented, !expandedLocations else { return }
+        if haptics { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+        if !active && store.link.isEmpty { toggleLocations(true); return }
+        globePowerInFlight = true
+        // Both directions use the same local visual effect. VPN work starts immediately.
+        if appearance.motion && !ProcessInfo.processInfo.isLowPowerModeEnabled { rebirthToken &+= 1 }
+        Task {
+            defer { globePowerInFlight = false }
+            if !active && autoSelect, let kind = adaptive.networkKind, let best = store.recommended(mode: .init(rawValue: adaptiveMode) ?? .stability, network: kind) {
+                store.selected = best.id
             }
-        } label: {
-            ZStack {
-                Image(systemName: "power").font(.system(size: 36, weight: .light))
-                    .foregroundStyle(Color.white.opacity(connected ? 1 : 0.88))
-                if [.connecting, .reasserting, .disconnecting].contains(vpn.status) {
-                    ProgressView().tint(red).offset(y: size * 0.35)
-                }
-            }.frame(width: size, height: size).orbitGravityGlass(size / 2)
-                .background { Circle().strokeBorder(Color.white.opacity(connected ? 0.25 : 0.12), lineWidth: 2).blur(radius: 7).allowsHitTesting(false) }
-        }.accessibilityLabel(active ? "Отключить VPN" : "Подключить VPN")
-            .accessibilityValue(vpn.label).disabled(adaptive.busy && !active || vpn.status == .disconnecting)
+            let plan = !active && failover && adaptive.networkKind != nil ? store.failoverPlan(mode: .init(rawValue: adaptiveMode) ?? .stability, network: adaptive.networkKind) : nil
+            await vpn.toggle(link: store.link, plan: plan, profileID: store.selected)
+        }
     }
     private func toggleLocations(_ value: Bool) {
         withAnimation(appearance.motion ? .easeInOut(duration: 0.24) : nil) { expandedLocations = value }
