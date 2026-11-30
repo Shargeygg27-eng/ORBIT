@@ -24,6 +24,12 @@ import Foundation
         precondition(OrbitSmallTalk.reply("Спасибо!")?.label == "Благодарность")
         precondition(OrbitSmallTalk.reply("привет vless://secret") == nil)
         precondition(OrbitSmallTalk.reply("Какое ядро?") == nil)
+        precondition(OrbitAssistantTopic.match("Память туннеля!")?.topic == .memory)
+        precondition(OrbitAssistantTopic.match("HEV not working")?.english == true)
+        precondition(OrbitAssistantTopic.match("vless://secret") == nil)
+        precondition(OrbitAssistantTopic.match("как изменить планету")?.topic == .studio)
+        precondition(OrbitAssistantIntent.classify("check security") == .security)
+        precondition(OrbitAssistantIntent.classify("which engine") == .engine)
         print("Assistant and subscription checks passed")
     }
 }

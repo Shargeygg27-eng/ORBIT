@@ -46,14 +46,14 @@ enum OrbitAssistantIntent: String, CaseIterable {
         let s = text.lowercased().replacingOccurrences(of: "ё", with: "е")
         // No URI, arbitrary code or credential interpretation.
         if s.contains("://") || s.contains("stlth_") || s.contains("{") { return .unknown }
-        if s.contains("маршрут") || s.contains("routing") { return .routing }
-        if s.contains("ядро") || s.contains("ядра") || s.contains("движок") || s.contains("ferrum") || s.contains("mihomo") || s.contains("sing-box") || s.contains("xray") { return .engine }
-        if s.contains("подписк") || s.contains("обновить сервер") { return .subscriptions }
+        if s.contains("маршрут") || s.contains("routing") || s.contains("route rules") { return .routing }
+        if s.contains("ядро") || s.contains("ядра") || s.contains("движок") || s.contains("ferrum") || s.contains("mihomo") || s.contains("sing-box") || s.contains("xray") || s.contains("engine") || s.contains("ядр") { return .engine }
+        if s.contains("подписк") || s.contains("обновить сервер") || s.contains("subscription") { return .subscriptions }
         if s.contains("dns") || s.contains("днс") { return .dns }
-        if s.contains("безопас") || s.contains("утеч") || s.contains("kill switch") || s.contains("защит") { return .security }
-        if s.contains("медлен") || s.contains("скорост") || s.contains("пинг") || s.contains("задержк") { return .speed }
-        if s.contains("сервер") || s.contains("подбер") || s.contains("подбор") { return .recommend }
-        if s.contains("статус") || s.contains("подключен") || s.contains("работает vpn") { return .status }
+        if s.contains("безопас") || s.contains("утеч") || s.contains("kill switch") || s.contains("защит") || s.contains("security") || s.contains("leak") { return .security }
+        if s.contains("медлен") || s.contains("скорост") || s.contains("пинг") || s.contains("задержк") || s.contains("speed") || s.contains("latency") || s.contains("slow") || s.contains("ping") { return .speed }
+        if s.contains("сервер") || s.contains("подбер") || s.contains("подбор") || s.contains("server") { return .recommend }
+        if s.contains("статус") || s.contains("подключен") || s.contains("работает vpn") || s.contains("status") || s.contains("connection") { return .status }
         if ["как", "почему", "что дальше", "что делать", "почему?", "как?"].contains(s.trimmingCharacters(in: .whitespacesAndNewlines)) { return previous ?? .unknown }
         return .unknown
     }
@@ -104,5 +104,50 @@ enum OrbitSmallTalk {
             }
         }
         return nil
+    }
+}
+
+
+// A separate exact-match vocabulary for technical questions. No arbitrary
+// user input is reflected into the chat or passed to the VPN extension.
+enum OrbitAssistantTopic: String, CaseIterable {
+    case memory, bridge, mtu, recovery, network, studio, address, tcp, controller, encryptedDNS
+    struct Entry {
+        let topic: OrbitAssistantTopic
+        let ruLabel: String
+        let enLabel: String
+        let ru: String
+        let en: String
+    }
+    private static let entries: [Entry] = [
+        Entry(topic: .memory, ruLabel: "Память туннеля", enLabel: "Tunnel memory", ru: "память|память туннеля|сколько памяти|сколько памяти ест впн|сколько озу|сколько оперативки|сколько памяти занимает ядро|расход памяти|потребление памяти|память впн|пик памяти|оперативная память|озу туннеля", en: "memory|tunnel memory|ram|ram usage|memory usage|how much memory|how much ram|peak memory|vpn memory"),
+        Entry(topic: .bridge, ruLabel: "Сетевой мост", enLabel: "Packet bridge", ru: "мост|сетевой мост|что такое мост|что такое hev|что такое outline|hev|хев|outline|аутлайн|почему hev не работает|не работает hev|hev не подключается|как переключить мост|какой мост лучше", en: "bridge|packet bridge|what is hev|what is outline|hev|outline|hev not working|hev won't connect|hev wont connect|which bridge|change bridge"),
+        Entry(topic: .mtu, ruLabel: "Настройка MTU", enLabel: "MTU settings", ru: "mtu|что такое mtu|какой mtu|какой мту|мту|как настроить mtu|размер пакета|mtu wifi|mtu мобильная сеть|зачем mtu", en: "mtu|what is mtu|what mtu|mtu settings|packet size|wifi mtu|cellular mtu"),
+        Entry(topic: .recovery, ruLabel: "Восстановление", enLabel: "Recovery", ru: "восстановление|автовосстановление|почему переподключается|почему переподключился|почему отключился|впн отваливается|впн не подключается|vpn не подключается|не подключается впн|впн не работает|vpn не работает|что такое self healing|самовосстановление|впн постоянно отключается|почему впн не работает", en: "recovery|self healing|vpn keeps disconnecting|vpn won't connect|vpn wont connect|vpn not working|why did vpn reconnect|why is vpn reconnecting|connection failed|reconnect"),
+        Entry(topic: .network, ruLabel: "Память сети", enLabel: "Network Memory", ru: "память сети|network memory|что такое память сети|история сети|зачем память сети|как работает память сети|автовыбор по сети", en: "network memory|what is network memory|network history|how does network memory work"),
+        Entry(topic: .studio, ruLabel: "ORBIT Studio", enLabel: "ORBIT Studio", ru: "орбит студио|студио|orbit studio|что такое студио|как изменить планету|как поменять землю|как поменять тему|как изменить тему|планета|кнопка земля|земля кнопка|как включить экономичный режим", en: "orbit studio|studio|what is studio|change planet|change earth|change theme|planet button|earth button|economy mode"),
+        Entry(topic: .address, ruLabel: "Внешний IP", enLabel: "External IP", ru: "айпи|ip|мой ip|мой айпи|какой у меня ip|какой айпи|внешний ip|почему нет айпи|ip не определяется|айпи не определяется|почему ipv6|ipv4|ipv6", en: "ip|my ip|what is my ip|external ip|ip address|ipv4|ipv6|ip not detected"),
+        Entry(topic: .tcp, ruLabel: "TCP-пинг", enLabel: "TCP latency", ru: "tcp|tcp пинг|тсп пинг|что такое tcp пинг|что значит tcp пинг|что такое пинг|как измеряется пинг|почему нет пинга|пинг сервера", en: "tcp|tcp ping|what is tcp ping|tcp latency|what is ping|server ping|no ping"),
+        Entry(topic: .controller, ruLabel: "Rust-контроллер", enLabel: "Rust controller", ru: "контроллер|руст|раст|rust|rust контроллер|сетевой контроллер|что такое контроллер|как работает контроллер|orbit network controller", en: "rust controller|network controller|what is the controller|what is rust controller|orbit network controller"),
+        Entry(topic: .encryptedDNS, ruLabel: "Зашифрованный DNS", enLabel: "Encrypted DNS", ru: "что такое doh|днс через https|dns over https|doh|резервный dns|резервный doh|dns кеш|днс кеш|что такое dot|что такое doq|dot|doq", en: "doh|what is doh|dns over https|fallback dns|fallback doh|dns cache|dot|doq|what is dot|what is doq")
+    ]
+    private static func normalized(_ text: String) -> String {
+        text.lowercased().replacingOccurrences(of: "ё", with: "е")
+            .replacingOccurrences(of: "’", with: "'")
+            .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'")).inverted)
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    private static let index: [String: (OrbitAssistantTopic, String, Bool)] = {
+        var result: [String: (OrbitAssistantTopic, String, Bool)] = [:]
+        for entry in entries {
+            for word in entry.en.split(separator: "|") { result[normalized(String(word))] = (entry.topic, entry.enLabel, true) }
+            for word in entry.ru.split(separator: "|") { result[normalized(String(word))] = (entry.topic, entry.ruLabel, false) }
+        }
+        return result
+    }()
+    static func match(_ input: String) -> (topic: Self, label: String, english: Bool)? {
+        guard !input.contains("://"), !input.lowercased().contains("stlth_"), !input.contains("{"), !input.contains("}") else { return nil }
+        guard let item = index[normalized(input)] else { return nil }
+        return (item.0, item.1, item.2)
     }
 }

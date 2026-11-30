@@ -32,7 +32,7 @@ struct OrbitClearSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.background {
-            if settingsGlass {
+            if settingsGlass || appearance.economy {
                 shape.fill(Color.white.opacity(reduceTransparency ? max(0.10, appearance.panelFill) : appearance.panelFill))
             } else {
                 shape.fill(.ultraThinMaterial)
@@ -88,18 +88,24 @@ struct OrbitPageChrome: ViewModifier {
     }
 }
 extension View {
-    @ViewBuilder func orbitControl(_ radius: CGFloat = 22) -> some View {
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-        } else {
-            self.orbitPanel(radius)
-        }
-    }
+    func orbitControl(_ radius: CGFloat = 22) -> some View { modifier(OrbitControlSurface(radius: radius)) }
     func orbitPanel(_ radius: CGFloat = 18) -> some View { modifier(OrbitClearSurface(radius: radius)) }
     func orbitPage(_ title: String, onBack: (() -> Void)? = nil) -> some View { modifier(OrbitPageChrome(title: title, onBack: onBack)) }
     func orbitList() -> some View { listStyle(.insetGrouped).scrollIndicators(.hidden).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 46) }
     func orbitListRows() -> some View {
         modifier(OrbitOutlineListRow())
+    }
+}
+private struct OrbitControlSurface: ViewModifier {
+    @Environment(\.orbitSettingsGlass) private var settingsGlass
+    @Environment(\.orbitAppearance) private var appearance
+    var radius: CGFloat
+    @ViewBuilder func body(content: Content) -> some View {
+        if settingsGlass || appearance.economy {
+            content.orbitPanel(radius)
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        } else { content.orbitPanel(radius) }
     }
 }
 private struct OrbitOutlineListRow: ViewModifier {
@@ -121,10 +127,11 @@ struct OrbitActionTile: View {
     let subtitle: String
     let symbol: String
     let action: () -> Void
+    @Environment(\.orbitAppearance) private var appearance
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 19, weight: .light)).foregroundStyle(Color(red: 0.93, green: 0.23, blue: 0.28))
+                Image(systemName: symbol).font(.system(size: 19, weight: .light)).foregroundStyle(appearance.accent.color)
                 Text(title).font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                 Text(subtitle).font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).padding(12).orbitPanel().contentShape(Rectangle())
@@ -132,16 +139,17 @@ struct OrbitActionTile: View {
     }
 }
 struct OrbitAssistantOrb: View {
+    @Environment(\.orbitAppearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
     var body: some View {
         ZStack {
-            Circle().fill(RadialGradient(colors: [Color.purple.opacity(pulse ? 0.38 : 0.20), .clear], center: .center, startRadius: 20, endRadius: 85)).frame(width: 170, height: 170)
-            Circle().fill(RadialGradient(colors: [Color(red: 0.20, green: 0.12, blue: 0.33), .black], center: .topLeading, startRadius: 0, endRadius: 100)).overlay(Circle().strokeBorder(Color.purple.opacity(0.8), lineWidth: 1)).frame(width: 88, height: 88)
-            Ellipse().stroke(Color.purple.opacity(0.5), lineWidth: 0.8).frame(width: 130, height: 35).rotationEffect(.degrees(-28))
+            Circle().fill(RadialGradient(colors: [appearance.accent.color.opacity(pulse ? 0.25 : 0.12), .clear], center: .center, startRadius: 20, endRadius: 85)).frame(width: 170, height: 170)
+            Circle().fill(RadialGradient(colors: [appearance.accent.color.opacity(0.18), .black], center: .topLeading, startRadius: 0, endRadius: 100)).overlay(Circle().strokeBorder(appearance.accent.color.opacity(0.65), lineWidth: 1)).frame(width: 88, height: 88)
+            Ellipse().stroke(appearance.accent.color.opacity(0.45), lineWidth: 0.8).frame(width: 130, height: 35).rotationEffect(.degrees(-28))
             Ellipse().stroke(Color.white.opacity(0.16), lineWidth: 0.7).frame(width: 142, height: 48).rotationEffect(.degrees(38))
             Image(systemName: "sparkles").font(.system(size: 31, weight: .ultraLight))
         }.frame(height: 130).accessibilityHidden(true)
-        .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) { pulse = true } } }
+        .onAppear { if !reduceMotion && !appearance.economy && appearance.motion { withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) { pulse = true } } }
     }
 }
