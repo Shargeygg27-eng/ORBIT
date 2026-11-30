@@ -9,8 +9,11 @@ public struct StealthSurfConsoleView: View {
  @State private var confirmLogout = false
  @State private var balance: AccountBalance?
  @State private var traffic: AccountTraffic?
+ @State private var openInitial = false
+ @State private var didOpenInitial = false
+ private let initialConfigID: Int?
  private let onConnection: ((ConnectionSnapshot) async throws -> Void)?
- public init(onConnection: ((ConnectionSnapshot) async throws -> Void)? = nil) { self.onConnection = onConnection }
+ public init(initialConfigID: Int? = nil, onConnection: ((ConnectionSnapshot) async throws -> Void)? = nil) { self.initialConfigID = initialConfigID; self.onConnection = onConnection }
  public var body: some View {
   ZStack {
    OrbitBackdrop()
@@ -53,11 +56,11 @@ public struct StealthSurfConsoleView: View {
      }
     }.padding(20)
    }
-  }.preferredColorScheme(.dark).orbitConnectPage("StealthSurf").alert("Отключить аккаунт?", isPresented: $confirmLogout) { Button("Отмена", role: .cancel) {} ; Button("Отключить", role: .destructive) { logout() } } message: { Text("Ключ будет удалён с устройства. Серверные конфигурации не изменятся.") }.task { if let saved = try? KeyStore.load() { key = saved; await load() } }
+  }.preferredColorScheme(.dark).orbitConnectPage("StealthSurf").alert("Отключить аккаунт?", isPresented: $confirmLogout) { Button("Отмена", role: .cancel) {} ; Button("Отключить", role: .destructive) { logout() } } message: { Text("Ключ будет удалён с устройства. Серверные конфигурации не изменятся.") }.navigationDestination(isPresented: $openInitial) { if let client, let config = configs.first(where: { $0.id == initialConfigID }) { ConfigEditorView(client: client, config: config, onConnection: onConnection) } }.task { if let saved = try? KeyStore.load() { key = saved; await load() } }
  }
  @MainActor private func load() async {
   guard !busy else { return }; busy = true; defer { busy = false }
-  do { if let existing = client { configs = try await existing.configs() } else { let c = try Client(key:key); let result = try await c.configs(); try KeyStore.save(key); client = c; configs = result; key = "" }; message = "Аккаунт подключён"; if let c = client { balance = try? await c.accountBalance(); let now = Int(Date().timeIntervalSince1970); traffic = try? await c.accountTraffic(from: now-30*86400, to: now) } }
+  do { if let existing = client { configs = try await existing.configs() } else { let c = try Client(key:key); let result = try await c.configs(); try KeyStore.save(key); client = c; configs = result; key = "" }; message = "Аккаунт подключён"; if !didOpenInitial, let initialConfigID, configs.contains(where: { $0.id == initialConfigID }) { didOpenInitial = true; openInitial = true }; if let c = client { balance = try? await c.accountBalance(); let now = Int(Date().timeIntervalSince1970); traffic = try? await c.accountTraffic(from: now-30*86400, to: now) } }
   catch { message = "Не удалось загрузить конфигурации. Проверьте ключ и сеть." }
  }
  @MainActor private func logout() {

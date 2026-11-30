@@ -57,7 +57,7 @@ struct ConfigEditorView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         ZStack {
-                            Text("Настройки конфига").font(.system(size: 24, weight: .bold)).multilineTextAlignment(.center).padding(.horizontal, 35)
+                            Text("Настройки конфига").font(.system(size: 21, weight: .semibold)).multilineTextAlignment(.center).padding(.horizontal, 35)
                             HStack {
                                 Spacer()
                                 Button { dismiss() } label: {

@@ -2,7 +2,10 @@ import SwiftUI
 import NetworkExtension
 
 struct OrbitNetworkSettingsView: View {
+    enum Scope { case all, routing, network, connection }
     @ObservedObject var vpn: VPNController
+    var scope: Scope = .all
+    private var pageTitle: String { switch scope { case .all: return "Сеть и маршрутизация"; case .routing: return "Маршрутизация"; case .network: return "Сеть и системные службы"; case .connection: return "Подключение" } }
     @AppStorage("orbit.geo.auto") private var autoGeo = false
     @State private var draft = OrbitNetworkSettings.load()
     @State private var message = ""
@@ -13,6 +16,7 @@ struct OrbitNetworkSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if scope == .all || scope == .network {
                 Section("DNS через VPN") {
                     Picker("Режим", selection: Binding(get: { draft.effectiveDNSMode }, set: { draft.dnsMode = $0; if $0 == .fake { draft.sniffing = true; draft.domainStrategy = .asIs }; if $0 == .split { draft.smartRouting = true } })) {
                         ForEach(OrbitNetworkSettings.DNSMode.allCases.filter { $0 != .split || (!draft.effectiveStrictProtection && ![OrbitNetworkSettings.Engine.ferrum, .singBox, .mihomo].contains(draft.effectiveEngine)) }) { Text($0.title).tag($0) }
@@ -32,6 +36,8 @@ struct OrbitNetworkSettingsView: View {
                     if draft.effectiveDNSMode == .split { Text("Российские домены: Яндекс DNS напрямую по HTTPS. Остальные: выбранный DoH через VPN. При ошибке российского DNS нет переключения на другой резолвер. Несовместимо со строгим режимом и Ferrum.").font(.caption).foregroundStyle(.secondary) }
                     else { Text(draft.effectiveDNSMode == .fake ? "Виртуальные IPv4/IPv6 с обратным преобразованием в домены; внутренние запросы используют DoH. Требует Sniffing и AsIs. Несовместимо с DIRECT и IP/GeoIP-правилами в этой версии. После переподключения старые записи DNS могут временно не работать." : draft.effectiveDNSMode == .doh ? "A/AAAA-запросы через HTTPS и прокси, без отката на обычный DNS. Для других типов записей возвращается пустой ответ. Требует испытания на устройстве." : "Обычный DNS через прокси.").font(.caption).foregroundStyle(.secondary) }
                 }.orbitListRows()
+                }
+                if scope == .all || scope == .connection {
                 Section("Туннель") {
                     Stepper("MTU: \(draft.mtu)", value: $draft.mtu, in: 1280...1500, step: 10)
                     Toggle("Восстановление соединения", isOn: Binding(get: { draft.effectiveRecovery }, set: { draft.automaticRecovery = $0 }))
@@ -39,15 +45,21 @@ struct OrbitNetworkSettingsView: View {
                     Toggle("Sniffing (только маршрутизация)", isOn: $draft.sniffing)
                     Text("Для пользовательских доменных правил включите Sniffing. Smart Routing включает его автоматически.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
+                }
+                if scope == .all || scope == .network {
                 Section("Конфиденциальность") {
                     Toggle("Отключить логи Xray", isOn: Binding(get: { draft.effectiveQuietLogs }, set: { draft.quietLogs = $0 }))
                     Text("Логи доступа отключены всегда. При выключении этого параметра ядро может записывать предупреждения в системный журнал.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
+                }
+                if scope == .all || scope == .routing {
                 Section("Умная маршрутизация") {
                     Toggle("Россия — напрямую", isOn: Binding(get: { draft.smartRouting ?? true }, set: { draft.smartRouting = $0 }))
                         .disabled(draft.effectiveStrictProtection || draft.effectiveDNSMode == .fake)
                     Text(draft.effectiveStrictProtection || draft.effectiveDNSMode == .fake ? "Умная маршрутизация приостановлена: строгий режим или FakeDNS не допускают DIRECT." : "Российские домены и GeoIP RU — напрямую, остальное через VPN. DNS остаётся через прокси. Пользовательские правила имеют приоритет.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
+                }
+                if scope == .all || scope == .routing {
                 Section("Обновление GeoIP / GeoSite") {
                     LabeledContent("Активные базы", value: vpn.tunnelStatus?.geodata ?? "Не проверено")
                     if vpn.tunnelStatus?.geoUpdatePending == true { Text("Обновление ожидает переподключения").font(.caption) }
@@ -59,7 +71,10 @@ struct OrbitNetworkSettingsView: View {
                     Text(vpn.geoMessage).font(.caption)
                     Text("Официальные HTTPS-релизы v2fly, SHA-256, применение при переподключении. Обновление доступно при активном VPN; может потребовать десятки МБ. Контрольные суммы не являются цифровой подписью.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
+                }
+                if scope == .all || scope == .routing {
                 Section("Правила маршрутизации") {
+                    if scope == .routing { Toggle("Sniffing (маршрутизация)", isOn: $draft.sniffing) }
                     Button(ruleEditMode == .active ? "Завершить изменение порядка" : "Изменить порядок правил") { ruleEditMode = ruleEditMode == .active ? .inactive : .active }
                     Picker("Domain Strategy", selection: Binding(get: { draft.effectiveDomainStrategy }, set: { draft.domainStrategy = $0 })) {
                         ForEach(OrbitNetworkSettings.DomainStrategy.allCases) { Text($0.rawValue).tag($0) }
@@ -109,17 +124,18 @@ struct OrbitNetworkSettingsView: View {
                         .disabled(draft.rules.count >= 100)
                     Text("Первое совпадение определяет маршрут. По умолчанию PROXY. DIRECT отправляет совпавший трафик без прокси.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
+                }
                 Section {
                     Button("Сохранить") {
                         if draft.rules.contains(where: { $0.enabled && $0.target == .direct }) { confirmDirect = true }
                         else { save() }
                     }
-                    Button("Сбросить настройки", role: .destructive) { draft = .init(); message = "Нажмите «Сохранить» для применения." }
+                    if scope == .all { Button("Сбросить настройки", role: .destructive) { draft = .init(); message = "Нажмите «Сохранить» для применения." } }
                     if !message.isEmpty { Text(message).font(.caption) }
                 } footer: { Text("Настройки применяются при следующем подключении. Активный VPN не перезапускается автоматически.") }.orbitListRows()
             }
             .environment(\.editMode, $ruleEditMode)
-            .orbitList().orbitPage("Сеть и маршрутизация").onAppear { vpn.refreshTunnelStatus() }
+            .orbitList().orbitPage(pageTitle).onAppear { vpn.refreshTunnelStatus() }
 
             .alert("Разрешить прямой трафик?", isPresented: $confirmDirect) {
                 Button("Отмена", role: .cancel) {}

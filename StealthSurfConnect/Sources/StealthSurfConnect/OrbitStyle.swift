@@ -24,8 +24,8 @@ struct OrbitBackdrop: View {
 struct OrbitGlass: ViewModifier {
  func body(content: Content) -> some View {
   let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-  return content.background(shape.fill(Color.white.opacity(0.045)))
-   .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.50),.white.opacity(0.07),.white.opacity(0.22)], startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.8).allowsHitTesting(false))
+  return content.background(.ultraThinMaterial, in: shape)
+   .overlay(shape.strokeBorder(Color.white.opacity(0.14),lineWidth:0.65).allowsHitTesting(false))
    .contentShape(shape)
  }
 }

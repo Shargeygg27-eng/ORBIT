@@ -2,9 +2,11 @@ import SwiftUI
 import NetworkExtension
 
 struct OrbitAdaptiveView: View {
+    enum Scope { case all, auto, network }
     @ObservedObject var store: ServerStore
     @ObservedObject var vpn: VPNController
     @ObservedObject var adaptive: OrbitAdaptive
+    var scope: Scope = .all
     @AppStorage("orbit.adaptive.mode") private var mode = OrbitAdaptiveRank.Mode.stability.rawValue
     @AppStorage("orbit.adaptive.autoSelect") private var autoSelect = false
     @AppStorage("orbit.adaptive.failover") private var failover = false
@@ -14,6 +16,7 @@ struct OrbitAdaptiveView: View {
     var body: some View {
         NavigationStack {
             List {
+                if scope != .network {
                 Section("Подбор") {
                     Picker("Приоритет", selection: $mode) {
                         ForEach(OrbitAdaptiveRank.Mode.allCases) { Text($0.title).tag($0.rawValue) }
@@ -29,6 +32,8 @@ struct OrbitAdaptiveView: View {
                             .disabled(!offline || adaptive.busy)
                     } else { Text("Нет свежих успешных проверок.").foregroundStyle(.secondary) }
                 }.orbitListRows()
+                }
+                if scope != .auto {
                 Section("Проверка через Xray") {
                     Text("При отключённом ORBIT выполняет HTTPS-запрос к www.gstatic.com через каждый прокси. Серверы StealthSurf проверяются наравне с другими. Это не ICMP-пинг.").font(.caption)
                     if adaptive.busy {
@@ -41,6 +46,8 @@ struct OrbitAdaptiveView: View {
                     }
                     if !adaptive.message.isEmpty { Text(adaptive.message).font(.caption) }
                 }.orbitListRows()
+                }
+                if scope != .auto {
                 Section("Серверы") {
                     ForEach(store.servers) { server in
                         VStack(alignment: .leading, spacing: 5) {
@@ -53,7 +60,8 @@ struct OrbitAdaptiveView: View {
                         }
                     }
                 }.orbitListRows()
-            }.orbitList().orbitPage("ORBIT Adaptive")
+                }
+            }.orbitList().orbitPage(scope == .auto ? "Авторежим" : scope == .network ? "Автовыбор по сети" : "ORBIT Adaptive")
 
         }.preferredColorScheme(.dark)
     }

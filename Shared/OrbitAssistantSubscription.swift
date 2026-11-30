@@ -41,11 +41,13 @@ enum OrbitSubscriptionRules {
     }
 }
 enum OrbitAssistantIntent: String, CaseIterable {
-    case recommend, security, speed, dns, subscriptions, status, unknown
+    case recommend, security, speed, dns, subscriptions, status, engine, routing, unknown
     static func classify(_ text: String, previous: Self? = nil) -> Self {
         let s = text.lowercased().replacingOccurrences(of: "ё", with: "е")
         // No URI, arbitrary code or credential interpretation.
         if s.contains("://") || s.contains("stlth_") || s.contains("{") { return .unknown }
+        if s.contains("маршрут") || s.contains("routing") { return .routing }
+        if s.contains("ядро") || s.contains("ядра") || s.contains("движок") || s.contains("ferrum") || s.contains("mihomo") || s.contains("sing-box") || s.contains("xray") { return .engine }
         if s.contains("подписк") || s.contains("обновить сервер") { return .subscriptions }
         if s.contains("dns") || s.contains("днс") { return .dns }
         if s.contains("безопас") || s.contains("утеч") || s.contains("kill switch") || s.contains("защит") { return .security }

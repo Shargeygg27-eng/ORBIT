@@ -14,6 +14,7 @@ struct OrbitMapLocation: Identifiable, Hashable {
         .init(id: "SE", name: "Швеция", latitude: 61, longitude: 15),
         .init(id: "GB", name: "Великобритания", latitude: 54, longitude: -2),
         .init(id: "FR", name: "Франция", latitude: 46.6, longitude: 2.5),
+        .init(id: "EE", name: "Эстония", latitude: 58.6, longitude: 25.0),
         .init(id: "PL", name: "Польша", latitude: 52, longitude: 19),
         .init(id: "CH", name: "Швейцария", latitude: 47, longitude: 8),
         .init(id: "AT", name: "Австрия", latitude: 47.6, longitude: 14),
@@ -199,7 +200,8 @@ struct OrbitGlobe: UIViewRepresentable {
     func makeUIView(context: Context) -> SCNView {
         let c = context.coordinator, view = SCNView(), scene = SCNScene()
         c.view = view; view.scene = scene; view.backgroundColor = .clear
-        view.isOpaque = false; view.antialiasingMode = .multisampling4X
+        view.isOpaque = false; view.antialiasingMode = .multisampling2X
+        view.preferredFramesPerSecond = 60
         view.rendersContinuously = false
         let camera = SCNNode(); camera.camera = SCNCamera()
         camera.camera?.usesOrthographicProjection = true
@@ -278,7 +280,7 @@ struct OrbitGlobe: UIViewRepresentable {
         }
         c.autoMotion = motion && !ProcessInfo.processInfo.isLowPowerModeEnabled && selected == nil
         c.setSpin(c.autoMotion && !c.suspended)
-        view.preferredFramesPerSecond = c.suspended ? 60 : (celestial ? 30 : 24)
+        view.preferredFramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
         view.setNeedsDisplay()
     }
     static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {

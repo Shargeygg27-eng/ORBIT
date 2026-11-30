@@ -11,6 +11,8 @@ struct OrbitIntelligenceView: View {
     @State private var lastIntent: OrbitAssistantIntent?
     @State private var pendingDNS = false
     @State private var showSubscriptions = false
+    @State private var showEngine = false
+    @State private var showRouting = false
     @Environment(\.dismiss) private var dismiss
     private struct Message: Identifiable {
         let id = UUID()
@@ -21,41 +23,55 @@ struct OrbitIntelligenceView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
+                ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if messages.isEmpty {
                             OrbitAssistantOrb().frame(maxWidth: .infinity)
-                            VStack(spacing: 6) { Text("Под контролем.").font(.system(size: 27, weight: .light)); Text("Локальный помощник · без облака").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.bottom, 8)
+                            VStack(spacing: 6) { Text("ORBIT Intelligence").font(.system(size: 27, weight: .semibold)); Text("Локальный помощник · данные остаются на устройстве").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.bottom, 8)
                             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
                                 OrbitActionTile(title: "Подбор сервера", subtitle: "Найти оптимальный", symbol: "server.rack") { send("Подбери сервер") }
                                 OrbitActionTile(title: "Безопасность", subtitle: "Проверить защиту", symbol: "shield") { send("Проверь безопасность") }
                                 OrbitActionTile(title: "Диагностика", subtitle: "Скорость и задержка", symbol: "waveform.path.ecg") { send("Почему VPN медленный?") }
                                 OrbitActionTile(title: "Настройка DNS", subtitle: "Режим разрешения имён", symbol: "globe") { send("Настрой DNS") }
                             }
+                            HStack(spacing: 9) {
+                                OrbitActionTile(title: "Движок", subtitle: "Совместимость", symbol: "cpu") { send("Какое ядро?") }
+                                OrbitActionTile(title: "Маршрутизация", subtitle: "Проверить политику", symbol: "arrow.triangle.branch") { send("Маршрутизация") }
+                            }
                             Button { send("Обновить подписки") } label: { Label("Обновить подписки", systemImage: "arrow.clockwise").frame(maxWidth: .infinity, alignment: .leading).padding(14).orbitPanel() }.buttonStyle(OrbitTapStyle())
                         }
                         ForEach(messages) { m in
-                            Text(m.text).font(.subheadline).padding(12)
-                                .frame(maxWidth: .infinity, alignment: m.user ? .trailing : .leading)
-                                .orbitPanel(16)
-                                .accessibilityLabel((m.user ? "Вы: " : "ORBIT: ") + m.text)
+                            HStack(alignment: .top, spacing: 8) {
+                                if m.user { Spacer(minLength: 32) }
+                                else { Image(systemName: "sparkles").foregroundStyle(Color(red: 0.93, green: 0.23, blue: 0.28)).frame(width: 28, height: 28).orbitControl(14) }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(m.user ? "Вы" : "ORBIT").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                                    Text(m.text).font(.subheadline).textSelection(.enabled)
+                                }.padding(13).orbitPanel(18)
+                                if !m.user { Spacer(minLength: 20) }
+                            }.accessibilityLabel((m.user ? "Вы: " : "ORBIT: ") + m.text)
                         }
                         actions
+                        Color.clear.frame(height: 1).id("conversation-end")
                         if !messages.isEmpty { Button("Новый диалог") { messages = []; lastIntent = nil; prompt = "" }.font(.caption).foregroundStyle(.secondary).padding(.vertical, 8) }
                     }.padding(16)
+                }.onChange(of: messages.count) { _, _ in withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo("conversation-end", anchor: .bottom) } }
                 }
                 HStack {
-                    TextField("Спросить ORBIT", text: $prompt).textFieldStyle(.plain).padding(.leading, 14)
-                    Button { send(prompt); prompt = "" } label: { Image(systemName: "arrow.up").font(.system(size: 17, weight: .medium)).frame(width: 38, height: 38).orbitPanel(19) }
+                    TextField("Спросить ORBIT", text: $prompt, axis: .vertical).lineLimit(1...4).textFieldStyle(.plain).padding(.leading, 14)
+                    Button { send(prompt); prompt = "" } label: { Image(systemName: "arrow.up").font(.system(size: 17, weight: .medium)).frame(width: 38, height: 38).foregroundStyle(Color(red: 0.93, green: 0.23, blue: 0.28)).orbitControl(19) }
                         .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }.padding(5).orbitPanel(28).padding(.horizontal, 16).padding(.bottom, 12)
             }
             .background { OrbitSpaceBackground() }
-            .orbitPage("Intelligence")
+            .orbitPage("ORBIT Intelligence")
             .alert("Включить DNS over HTTPS?", isPresented: $pendingDNS) {
                 Button("Отмена", role: .cancel) {}
                 Button("Применить") { setDNS() }
             } message: { Text("Cloudflare DoH через прокси, A/AAAA. Настройка вступит в силу после переподключения. Остальные параметры сохранятся.") }
+            .fullScreenCover(isPresented: $showEngine) { OrbitEngineView(vpn: vpn) }
+            .fullScreenCover(isPresented: $showRouting) { OrbitNetworkSettingsView(vpn: vpn, scope: .routing) }
             .fullScreenCover(isPresented: $showSubscriptions) { OrbitSubscriptionsView(store: store, vpn: vpn) }
         }.preferredColorScheme(.dark)
     }
@@ -84,6 +100,8 @@ struct OrbitIntelligenceView: View {
             if let date = metrics.measuredAt { Text("HTTP: \(metrics.latency) • Загрузка: \(metrics.speed) • \(date.formatted(date: .omitted, time: .shortened))").font(.caption) }
         case .dns: Button("Предложение: Cloudflare DoH") { pendingDNS = true }
         case .subscriptions: Button("Открыть менеджер подписок") { showSubscriptions = true }
+        case .engine: Button("Открыть выбор ядра") { showEngine = true }
+        case .routing: Button("Открыть маршрутизацию") { showRouting = true }
         default: EmptyView()
         }
     }
@@ -101,6 +119,8 @@ struct OrbitIntelligenceView: View {
         case .dns: safeLabel = "Настройки DNS"
         case .subscriptions: safeLabel = "Управление подписками"
         case .status: safeLabel = "Статус VPN"
+        case .engine: safeLabel = "Совместимость движков"
+        case .routing: safeLabel = "Маршрутизация"
         case .unknown: safeLabel = "Нераспознанный запрос"
         }
         messages.append(.init(user: true, text: safeLabel)); lastIntent = intent
@@ -118,7 +138,12 @@ struct OrbitIntelligenceView: View {
             append("Текущий сохранённый режим: \(settings?.effectiveDNSMode.title ?? "не определён"). DoH шифрует запросы A/AAAA через прокси; не гарантирует отсутствие DNS-утечек. Можно применить Cloudflare DoH после подтверждения.")
         case .subscriptions: append("Сохранено подписок: \(store.subscriptions.count). Обновление показывает добавленные и удаляемые профили до применения.")
         case .status: append("Статус iOS: \(vpn.label). Для актуальных данных ядра запросите состояние расширения.")
-        case .unknown: append("Я локальный помощник с ограниченными сетевыми командами. Могу подобрать сервер, проверить статус и безопасность, измерить скорость, предложить DNS или открыть подписки. Не отправляйте ключи и пароли.")
+        case .engine:
+            let choice = settings?.effectiveEngine.title ?? "не определено"
+            append("Выбранное ядро: " + choice + ". Активное ядро: " + (vpn.tunnelStatus?.activeEngine ?? "не подтверждено") + ". Xray поддерживает все имеющиеся режимы DNS; Ferrum — обычный DNS. sing-box и Mihomo пока требуют глобальный режим без собственных правил. Несовместимые настройки не отключаются автоматически.")
+        case .routing:
+            append(settings?.effectiveStrictProtection == true ? "Включена строгая защита; DIRECT запрещён." : settings?.effectiveSmartRouting == true ? "Умная маршрутизация включена: российские ресурсы по правилам DIRECT, остальные через VPN." : "Умная маршрутизация выключена. Проверьте собственные правила и DNS перед подключением.")
+        case .unknown: append("Я локальный помощник с ограниченными сетевыми командами. Могу подобрать сервер, проверить статус и безопасность, измерить скорость, предложить DNS открыть подписки, проверить ядро и маршрутизацию. Не отправляйте ключи и пароли.")
         }
     }
     private func setDNS() {

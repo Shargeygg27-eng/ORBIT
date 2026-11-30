@@ -31,9 +31,9 @@ struct OrbitClearSurface: ViewModifier {
     var radius: CGFloat
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let edge = settingsGlass ? Color.white : appearance.theme.edge
-        return content.background(shape.fill(Color.white.opacity(settingsGlass ? 0.045 : 0.022)))
-            .overlay { shape.strokeBorder(LinearGradient(colors: [edge.opacity(settingsGlass ? 0.52 : 0.42), .white.opacity(0.07), edge.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8).allowsHitTesting(false) }
+        return content.background(.ultraThinMaterial, in: shape)
+            .overlay { shape.fill(Color.black.opacity(settingsGlass ? 0.24 : 0.14)).allowsHitTesting(false).blendMode(.destinationOver) }
+            .overlay { shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.65).allowsHitTesting(false) }
             .contentShape(shape)
     }
 }
@@ -62,21 +62,30 @@ struct OrbitPageChrome: ViewModifier {
             .foregroundStyle(.white).tint(.white).toggleStyle(OrbitToggleStyle())
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
-                HStack(spacing: 13) {
-                    Button { if let onBack { onBack() } else { dismiss() } } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44).orbitPanel(22)
-                    }.buttonStyle(OrbitTapStyle()).accessibilityLabel("Назад")
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("O R B I T").font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.55))
-                        Text(title).font(.system(size: 22, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                ZStack {
+                    Text(title).font(.system(size: 21, weight: .semibold)).multilineTextAlignment(.center).padding(.horizontal, 52)
+                    HStack {
+                        Button { if let onBack { onBack() } else { dismiss() } } label: {
+                            Image(systemName: "chevron.left").font(.system(size: 21, weight: .medium))
+                                .foregroundStyle(Color(red: 0.93, green: 0.23, blue: 0.28))
+                                .frame(width: 44, height: 44)
+                        }.buttonStyle(OrbitTapStyle()).accessibilityLabel("Назад")
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
-                }.padding(.horizontal, 18).padding(.vertical, 9).background(Color.black.opacity(0.12))
+                }.padding(.horizontal, 10).frame(minHeight: 54).background(.ultraThinMaterial)
+
             }
             .environment(\.orbitSettingsGlass, true)
     }
 }
 extension View {
+    @ViewBuilder func orbitControl(_ radius: CGFloat = 22) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        } else {
+            self.orbitPanel(radius)
+        }
+    }
     func orbitPanel(_ radius: CGFloat = 18) -> some View { modifier(OrbitClearSurface(radius: radius)) }
     func orbitPage(_ title: String, onBack: (() -> Void)? = nil) -> some View { modifier(OrbitPageChrome(title: title, onBack: onBack)) }
     func orbitList() -> some View { listStyle(.insetGrouped).scrollIndicators(.hidden).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 46) }

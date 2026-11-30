@@ -9,13 +9,15 @@ struct OrbitBinaryRain: View {
     let planetRadius: CGFloat
     @State private var began = Date()
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0/30)) { tick in
+        TimelineView(.animation(minimumInterval: 1.0/60)) { tick in
             Canvas { context, size in
                 let t = max(0, tick.date.timeIntervalSince(began))
                 let a = introEase(t/0.8)
                 let center = CGPoint(x: size.width/2, y: centerY)
                 let wave = CGFloat(max(0,t-1.6))*size.width*0.52
-                let cols = min(40, Int(size.width/17)+1)
+                let cols = min(32, Int(size.width/17)+1)
+                let zero = context.resolve(Text("0").font(.system(size: 9, design: .monospaced)).foregroundStyle(Color(red: 0.73, green: 0.67, blue: 0.86)))
+                let one = context.resolve(Text("1").font(.system(size: 9, design: .monospaced)).foregroundStyle(Color(red: 0.73, green: 0.67, blue: 0.86)))
                 for j in 0..<cols {
                     let x = CGFloat(j)*17+8
                     let head = (Double(j)*91.73+t*Double(36+j%5*12)).truncatingRemainder(dividingBy: Double(size.height+220))-20
@@ -27,7 +29,9 @@ struct OrbitBinaryRain: View {
                         let bend: CGFloat = t>1.6 && t<3.6 ? CGFloat(exp(-delta*delta))*14 : 0
                         let alpha = (1-Double(k)/19)*0.32*a
                         let value = (j*7+k*19+Int(t*2+Double(j)*0.4))%3 == 0 ? "1" : "0"
-                        context.draw(Text(value).font(.system(size: 9, design: .monospaced)).foregroundStyle(Color(red: 0.73, green: 0.67, blue: 0.86).opacity(alpha)), at: CGPoint(x: x+dx/max(1,distance)*bend,y: y+dy/max(1,distance)*bend))
+                        var glyphContext = context
+                        glyphContext.opacity = alpha
+                        glyphContext.draw(value == "1" ? one : zero, at: CGPoint(x: x+dx/max(1,distance)*bend,y: y+dy/max(1,distance)*bend))
                     }
                 }
                 if t>1.6 && t<3.6 {
@@ -58,7 +62,7 @@ struct OrbitIntroForeground: View {
     let planetRadius: CGFloat
     @State private var began = Date()
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0/30)) { tick in
+        TimelineView(.animation(minimumInterval: 1.0/60)) { tick in
             GeometryReader { geo in
                 let t = max(0,tick.date.timeIntervalSince(began))
                 let reveal = introEase((t-1.8)/0.85)

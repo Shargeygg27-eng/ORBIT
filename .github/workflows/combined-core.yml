@@ -1,13 +1,13 @@
-name: ORBIT Singularity — Unified engine integration
+name: ORBIT Singularity — Liquid Glass 60 FPS
 # Singularity startup, local touch-driven globe and compact diagnostic panel.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
   push:
-    branches: [orbit-singularity-unified]
+    branches: [orbit-liquid-glass]
     paths: ['.github/workflows/combined-core.yml']
 concurrency:
-  group: orbit-singularity-unified-build
+  group: orbit-liquid-glass-build
   cancel-in-progress: true
 jobs:
   combined-and-build:
