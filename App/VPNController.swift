@@ -37,6 +37,9 @@ import Combine
             Task { @MainActor in
                 self?.status = self?.manager?.connection.status ?? .invalid
                 self?.checkGeoSchedule()
+                if let self, ![.connected, .reasserting].contains(self.status) {
+                    self.statusRequest = UUID(); self.checkingStatus = false; self.tunnelStatus = nil
+                }
             }
         }
     }
@@ -114,27 +117,28 @@ import Combine
         }
     }
     func refreshTunnelStatus() {
+        guard let session = manager?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
+            statusRequest = UUID(); checkingStatus = false; tunnelStatus = nil; return
+        }
+        guard !checkingStatus else { return }
         let requestID = UUID()
         statusRequest = requestID
-        tunnelStatus = nil
-        guard let session = manager?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
-            checkingStatus = false; return
-        }
         checkingStatus = true
         do {
             try session.sendProviderMessage(OrbitTunnelStatus.request) { [weak self] data in
                 Task { @MainActor in
                     guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
                     self.checkingStatus = false
-                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current), let data else { return }
+                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current), let data else { self.tunnelStatus = nil; return }
                     self.tunnelStatus = try? JSONDecoder().decode(OrbitTunnelStatus.self, from: data)
                 }
             }
-        } catch { checkingStatus = false }
+        } catch { checkingStatus = false; tunnelStatus = nil }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
             self.checkingStatus = false
+            self.tunnelStatus = nil
         }
     }
     var label: String {

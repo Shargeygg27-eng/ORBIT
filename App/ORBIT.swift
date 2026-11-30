@@ -603,26 +603,6 @@ struct Dashboard: View {
                 Text("Отправьте предложение разработчику ORBIT.").foregroundStyle(.secondary)
                 Link(destination: URL(string: "https://t.me/sharleeey")!) { Label("@sharleeey", systemImage: "paperplane").frame(maxWidth: .infinity).padding(12).orbitControl(22) }
             }.padding(18).orbitPanel(25)
-        case "Диагностика":
-            VStack(spacing: 0) {
-                if connected { exitIPRow } else { diagnosticRow("IP", "—", "location") }
-                Text("Внешний IP: ipify. Страна — по встроенной GeoIP-базе, не по названию сервера.").font(.caption2).foregroundStyle(.secondary).padding(.vertical, 4)
-                diagnosticRow("HTTP-задержка", metrics.latency, "waveform")
-                diagnosticRow("Скорость", metrics.speed, "speedometer")
-                diagnosticRow("HTTP-разброс", metrics.httpVariation, "arrow.left.arrow.right")
-                diagnosticRow("HTTP-успех", metrics.httpSuccess, "checkmark.circle")
-                Divider().opacity(0.18)
-                Button { Task { await metrics.measure(whileConnected: { vpn.status == .connected }) } } label: {
-                    HStack { Text(metrics.busy ? "Проверка…" : "Проверить соединение"); Spacer(); if metrics.busy { ProgressView() } else { Image(systemName: "arrow.clockwise") } }.frame(minHeight: 44)
-                }.disabled(metrics.busy || !connected)
-                if let date = metrics.measuredAt { Text("Измерено: " + date.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.secondary) }
-                Text("HTTP-проверка не является ICMP-пингом.").font(.caption2).foregroundStyle(.secondary).padding(.vertical, 8)
-                if !metrics.message.isEmpty { Text(metrics.message).font(.caption) }
-                Button("Состояние туннеля") { vpn.refreshTunnelStatus() }.disabled(!connected)
-                if let info = vpn.tunnelStatus, connected {
-                    Text("Ядро: " + (info.activeEngine ?? "—") + " · " + info.bridge).font(.caption).foregroundStyle(.secondary).padding(.vertical, 6)
-                }
-            }.padding(17).orbitPanel(25)
         default:
             VStack(spacing: 0) {
                 settingsRow("Подписка", "square.stack") { settingsRoute = "Подписка" }
@@ -641,7 +621,6 @@ struct Dashboard: View {
             VStack(spacing: 0) {
                 settingsRow("ORBIT Intelligence", "sparkles") { showIntelligence = true }
                 settingsRow("Предложить идею", "lightbulb") { settingsRoute = "Предложить идею" }
-                settingsRow("Диагностика", "waveform.path.ecg") { settingsRoute = "Диагностика" }
             }.orbitPanel(25)
         }
     }

@@ -18,6 +18,11 @@ final class HEVPacketBridge: PacketBridge {
     private var native: Int32 = -1
     private var active = false
     private var exited = false
+    private var nativeStopTimedOut = false
+    var safeToReplace: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return !nativeStopTimedOut && (!active && (exited || completion == nil))
+    }
     private var output: ((Data) -> Bool)?
     private var completion: DispatchGroup?
     private var mtu = 1400
@@ -59,18 +64,18 @@ final class HEVPacketBridge: PacketBridge {
           port: \(port)
           udp: 'udp'
         misc:
-          log-file: null
+          log-file: '/dev/null'
           log-level: error
           task-stack-size: 24576
           tcp-buffer-size: 4096
-          max-session-count: 256
+          max-session-count: 64
         """
         let data = Data(config.utf8)
         let group = DispatchGroup()
         let read = DispatchSource.makeReadSource(fileDescriptor: fd, queue: readerQueue)
         lock.lock()
         local = fd; native = peer; self.mtu = mtu
-        active = true; exited = false; self.output = output; completion = group; source = read
+        active = true; exited = false; nativeStopTimedOut = false; self.output = output; completion = group; source = read
         lock.unlock()
         read.setEventHandler { [weak self] in self?.drain() }
         read.setCancelHandler { Darwin.close(fd) }
@@ -149,6 +154,7 @@ final class HEVPacketBridge: PacketBridge {
         read?.cancel()
         if mustQuit { hev_socks5_tunnel_quit() }
         if let group, group.wait(timeout: .now() + .seconds(3)) == .timedOut {
+            lock.lock(); nativeStopTimedOut = true; lock.unlock()
             Self.lifecycle.lock(); Self.poisoned = true; Self.lifecycle.unlock()
         }
     }

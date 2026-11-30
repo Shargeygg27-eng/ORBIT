@@ -28,6 +28,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var recovering = false
     private var failClosed = false
     private var sessionID = UUID()
+    private var memoryPeak: UInt64?
+    private var bridgeFallbackReason: String?
+    private var localProxyPort: Int?
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let profile = options?["serverLink"] as? String,
@@ -58,6 +61,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
             OrbitGeoStore.shared.activate()
             self.failClosed = false
+            self.memoryPeak = nil
+            self.bridgeFallbackReason = nil
+            self.localProxyPort = nil
             self.generation += 1
             let session = self.generation
             self.pendingStart = completionHandler
@@ -73,6 +79,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         self.failoverCount = 0
                         self.activeNetwork = network
                         self.startedAt = Date()
+                        _ = self.sampleMemory()
                         self.sessionID = UUID()
                         self.recoveryCount = 0
                         self.lastRecovery = nil
@@ -104,17 +111,62 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 port = try engine.start(profile: profile, settings: network)
             }
         }
-        let next = PacketBridgeFactory.make(network.effectiveBridge)
+        localProxyPort = port
+        let requested = network.effectiveBridge
+        let choice: OrbitNetworkSettings.Bridge = bridgeFallbackReason == nil ? requested : .outline
+        do {
+            try attachBridge(choice, port: port, mtu: network.mtu)
+        } catch {
+            guard choice == .hev, stopPacketBridgeForFallback() else { stopBridge(); throw error }
+            bridgeFallbackReason = "HEV: ошибка запуска"
+            do { try attachBridge(.outline, port: port, mtu: network.mtu) }
+            catch { stopBridge(); throw error }
+        }
+    }
+
+    private func attachBridge(_ choice: OrbitNetworkSettings.Bridge, port: Int, mtu: Int) throws {
+        let next = PacketBridgeFactory.make(choice)
         bridge = next
         let flow = packetFlow
+        try next.start(port: port, mtu: mtu) { [weak flow] packet in
+            guard let flow, let first = packet.first else { return false }
+            let version = first >> 4
+            guard version == 4 || version == 6 else { return false }
+            return flow.writePackets([packet], withProtocols: [NSNumber(value: version == 6 ? AF_INET6 : AF_INET)])
+        }
+        guard next.isConnected else { throw TunnelFailure.bridgeStart }
+    }
+
+    // Only fall back after native HEV has fully stopped. Never run two packet
+    // bridges simultaneously or install a DIRECT route as a fallback.
+    private func stopPacketBridgeForFallback() -> Bool {
+        guard let hev = bridge as? HEVPacketBridge else { return false }
+        hev.stop()
+        guard hev.safeToReplace else { return false }
+        bridge = nil
+        return true
+    }
+
+    private func tryRuntimeBridgeFallback() -> Bool {
+        guard bridge is HEVPacketBridge, bridgeFallbackReason == nil,
+              let network = activeNetwork, let port = localProxyPort, engine.running(),
+              stopPacketBridgeForFallback() else { return false }
+        generation += 1
+        bridgeFallbackReason = "HEV: потеря моста"
         do {
-            try next.start(port: port, mtu: network.mtu) { [weak flow] packet in
-                guard let flow, let first = packet.first else { return false }
-                let version = first >> 4
-                guard version == 4 || version == 6 else { return false }
-                return flow.writePackets([packet], withProtocols: [NSNumber(value: version == 6 ? AF_INET6 : AF_INET)])
-            }
-        } catch { stopBridge(); throw error }
+            try attachBridge(.outline, port: port, mtu: network.mtu)
+            readPackets()
+            return true
+        } catch {
+            stopBridge()
+            return false
+        }
+    }
+
+    @discardableResult private func sampleMemory() -> UInt64? {
+        guard let value = OrbitTunnelMemory.footprint() else { return nil }
+        memoryPeak = max(memoryPeak ?? value, value)
+        return value
     }
 
     private func startPathMonitor() {
@@ -233,6 +285,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             status.failClosed = self.failClosed
             status.ipv4DefaultRoute = true
             status.ipv6DefaultRoute = true
+            status.memoryFootprintBytes = self.sampleMemory()
+            status.memorySampledPeakBytes = self.memoryPeak
+            status.requestedBridge = network.effectiveBridge.title
+            status.bridgeFallbackReason = self.bridgeFallbackReason
             completionHandler?(try? JSONEncoder().encode(status))
         }
     }
@@ -243,8 +299,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         timer.schedule(deadline: .now() + .seconds(10), repeating: .seconds(10), leeway: .seconds(2))
         timer.setEventHandler { [weak self] in
             guard let self, !self.recovering, self.bridge != nil else { return }
+            self.sampleMemory()
             if self.bridge?.isConnected != true || !self.engine.running() {
-                self.beginRecovery(TunnelFailure.bridgeDisconnected)
+                if !self.tryRuntimeBridgeFallback() { self.beginRecovery(TunnelFailure.bridgeDisconnected) }
             } else if let since = self.healthySince, Date().timeIntervalSince(since) >= 60 {
                 self.recovery.reset()
             }
@@ -262,7 +319,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func readPackets() {
         guard (bridge != nil || failClosed), !readPending else { return }
         guard failClosed || bridge?.isConnected == true else {
-            beginRecovery(TunnelFailure.bridgeDisconnected); return
+            if !tryRuntimeBridgeFallback() { beginRecovery(TunnelFailure.bridgeDisconnected) }; return
         }
         readPending = true
         let session = generation
@@ -276,7 +333,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 do {
                     for packet in packets { try bridge.write(packet) }
                     self.readPackets()
-                } catch { self.beginRecovery(TunnelFailure.packetWrite) }
+                } catch { if !self.tryRuntimeBridgeFallback() { self.beginRecovery(TunnelFailure.packetWrite) } }
             }
         }
     }
@@ -322,6 +379,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func stopBridge() {
         bridge?.stop()
         bridge = nil
+        localProxyPort = nil
         try? engine.stop()
     }
 

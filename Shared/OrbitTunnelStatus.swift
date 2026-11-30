@@ -26,4 +26,8 @@ struct OrbitTunnelStatus: Codable {
     var failClosed: Bool? = nil
     var ipv4DefaultRoute: Bool? = nil
     var ipv6DefaultRoute: Bool? = nil
+    var memoryFootprintBytes: UInt64? = nil
+    var memorySampledPeakBytes: UInt64? = nil
+    var requestedBridge: String? = nil
+    var bridgeFallbackReason: String? = nil
 }
