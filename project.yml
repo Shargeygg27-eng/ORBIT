@@ -19,6 +19,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbitvpn.client
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSFaceIDUsageDescription: 'Подтверждение личности перед показом секретов VPN-профиля.'
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: '1.0'
+        CURRENT_PROJECT_VERSION: '1'
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         TARGETED_DEVICE_FAMILY: '1'
         CODE_SIGN_ENTITLEMENTS: App/ORBIT.entitlements

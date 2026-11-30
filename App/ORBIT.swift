@@ -14,6 +14,10 @@ struct Dashboard: View {
     @StateObject private var metrics = NetworkMetrics()
     @StateObject private var vpn = VPNController()
     @StateObject private var adaptive = OrbitAdaptive()
+    @StateObject private var history = OrbitSessionHistory()
+    @State private var showHistory = false
+    @State private var qrShare: OrbitServer?
+    @AppStorage("orbit.shortcut.destination") private var shortcutDestination = ""
     @AppStorage("orbit.adaptive.mode") private var adaptiveMode = OrbitAdaptiveRank.Mode.stability.rawValue
     @AppStorage("orbit.adaptive.autoSelect") private var autoSelect = false
     @AppStorage("orbit.adaptive.failover") private var failover = false
@@ -23,6 +27,7 @@ struct Dashboard: View {
     @State private var showStudio = false
     @State private var showIntelligence = false
     @State private var showSubscriptions = false
+    @State private var subscriptionPrefill = ""
     @State private var serverSearch = ""
     @State private var globeFocus: UUID?
     @State private var mapEditing: OrbitServer?
@@ -63,7 +68,7 @@ struct Dashboard: View {
                                     }
                                 HStack(spacing: 9) {
                                     Circle().fill(vpn.status == .reasserting ? Color.orange : connected ? appearance.theme.edge : Color.gray).frame(width: 8, height: 8)
-                                    Text(vpn.status == .reasserting ? "ВОССТАНОВЛЕНИЕ" : connected ? "ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ" : active ? "ПОДКЛЮЧЕНИЕ" : "НЕ ПОДКЛЮЧЁН").font(.system(size: 10, weight: .medium)).tracking(2).fixedSize(horizontal: false, vertical: true)
+                                    Text(vpn.status == .reasserting ? "ВОССТАНОВЛЕНИЕ" : connected ? "VPN ПОДКЛЮЧЁН" : active ? "ПОДКЛЮЧЕНИЕ" : "НЕ ПОДКЛЮЧЁН").font(.system(size: 10, weight: .medium)).tracking(2).fixedSize(horizontal: false, vertical: true)
                                 }
                                 HStack(spacing: 14) {
                                     Button {
@@ -124,6 +129,7 @@ struct Dashboard: View {
                                     }.contextMenu {
                                         Button(server.favorite == true ? "Убрать из избранного" : "В избранное") { try? store.updateProfile(server.id, favorite: server.favorite != true) }
                                         Button("Локация на планете") { mapCountry = server.mapCountry ?? "auto"; mapEditing = server }
+                                        Button("Показать QR профиля") { qrShare = server }
                                     }
                                 }
                             }
@@ -138,6 +144,7 @@ struct Dashboard: View {
                                 Button { showTransport = true } label: { Label("ORBIT Transport", systemImage: "point.3.connected.trianglepath.dotted").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Button { showNetworkSettings = true } label: { Label("Сеть и маршрутизация", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Button { showSecurity = true } label: { Label("Security Center", systemImage: "shield.lefthalf.filled").frame(maxWidth: .infinity).padding(14).orbitGlass() }
+                                Button { showHistory = true } label: { Label("История соединений", systemImage: "clock.arrow.circlepath").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Text("Диагностика").font(.headline)
                                 HStack { metric("IP", metrics.ip, "location"); metric("HTTP", metrics.latency, "arrow.left.arrow.right"); metric("Скорость", metrics.speed, "speedometer") }
                                 Button { Task { await metrics.measure(whileConnected: { vpn.status == .connected }) } } label: { Text("Проверить соединение").padding(12).orbitGlass() }.disabled(metrics.busy || !connected)
@@ -158,7 +165,20 @@ struct Dashboard: View {
             }
         }.foregroundStyle(.white).buttonStyle(.plain).preferredColorScheme(.dark)
         .environment(\.orbitAppearance, appearance)
-        .task { try? await vpn.load() }
+        .task { try? await vpn.load(); handleShortcut() }
+        .onChange(of: shortcutDestination) { _, _ in handleShortcut() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { handleShortcut() } }
+        .onChange(of: vpn.status) { _, value in
+            switch value {
+            case .connected: history.record("VPN подключён")
+            case .connecting: history.record("Подключение")
+            case .reasserting: history.record("Восстановление")
+            case .disconnected: history.record("VPN отключён")
+            default: break
+            }
+        }
+        .sheet(isPresented: $showHistory) { OrbitHistoryView(history: history) }
+        .sheet(item: $qrShare) { OrbitQRShareView(server: $0) }
         #if canImport(StealthSurfConnect)
         .sheet(isPresented: $showStealthSurf) {
             NavigationStack {
@@ -188,18 +208,26 @@ struct Dashboard: View {
             }
         }
         .sheet(isPresented: $showIntelligence) { OrbitIntelligenceView(store: store, vpn: vpn, metrics: metrics, adaptive: adaptive) }
-        .sheet(isPresented: $showSubscriptions) { OrbitSubscriptionsView(store: store, vpn: vpn) }
+        .sheet(isPresented: $showSubscriptions, onDismiss: { subscriptionPrefill = "" }) { OrbitSubscriptionsView(store: store, vpn: vpn, initialURL: subscriptionPrefill) }
         .sheet(isPresented: $showStudio) { OrbitStudioView() }
         .sheet(isPresented: $showEngine) { OrbitEngineView(vpn: vpn) }
         .sheet(isPresented: $showTransport) { OrbitTransportView(store: store, vpn: vpn) }
         .sheet(isPresented: $showAdaptive) { OrbitAdaptiveView(store: store, vpn: vpn, adaptive: adaptive) }
         .sheet(isPresented: $showSecurity) { OrbitSecurityView(store: store, vpn: vpn) }
         .sheet(isPresented: $showNetworkSettings) { OrbitNetworkSettingsView() }
-        .sheet(isPresented: $showImport) {
+        .sheet(isPresented: $showImport, onDismiss: { if !subscriptionPrefill.isEmpty { showSubscriptions = true } }) {
             NavigationStack {
                 Form {
                     TextEditor(text: $link).frame(minHeight: 100).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Импортировать подписку") { Task { await store.add(link); if store.vaultAvailable { link = "" } } }.disabled(store.busy || !store.vaultAvailable)
+                    OrbitQRImportButton(text: $link)
+                    Button("Проверить и импортировать") {
+                        let value = link.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if value.hasPrefix("https://") {
+                            subscriptionPrefill = value; link = ""; showImport = false
+                        } else {
+                            Task { await store.add(value); if store.vaultAvailable { link = "" } }
+                        }
+                    }.disabled(store.busy || !store.vaultAvailable || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if !store.vaultAvailable { Button("Открыть хранилище повторно") { store.reloadVault() } }
                     Text(store.message)
                     ForEach(store.servers) { server in
@@ -207,6 +235,17 @@ struct Dashboard: View {
                     }
                 }.scrollContentBackground(.hidden).background(Color.black).navigationTitle("Подписки").toolbar { Button("Готово") { showImport = false } }
             }
+        }
+    }
+    private func handleShortcut() {
+        guard let target = OrbitShortcutDestination(rawValue: shortcutDestination) else { return }
+        shortcutDestination = ""
+        switch target {
+        case .dashboard: tab = 0
+        case .servers: tab = 1
+        case .security: showSecurity = true
+        case .intelligence: showIntelligence = true
+        case .subscriptions: showSubscriptions = true
         }
     }
     private var mapMarkers: [OrbitMapMarker] {

@@ -132,12 +132,10 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         guard !busy, vaultAvailable else { return }
         busy = true; defer { busy = false }; message = ""
         do {
-            var body = input.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let url = URL(string: body), url.scheme == "https", !body.contains(where: { $0.isWhitespace }) {
-                let session = URLSession(configuration: .ephemeral)
-                defer { session.finishTasksAndInvalidate() }
-                let (data, response) = try await session.data(from: url)
-                guard let http = response as? HTTPURLResponse, http.url?.scheme == "https", (200..<300).contains(http.statusCode), data.count <= 2_000_000, let value = String(data: data, encoding: .utf8) else { throw URLError(.badServerResponse) }; body = value
+            let body = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            if body.hasPrefix("https://") {
+                message = "Откройте менеджер подписок для защищённого импорта HTTPS."
+                return
             }
             let links = try OrbitProfile.entries(body)
             var next = servers

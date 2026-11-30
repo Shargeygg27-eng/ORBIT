@@ -173,6 +173,13 @@ jobs:
           fi
           cp "$ROOT/OrbitEarthDay.jpg" "$ROOT/OrbitEarthNight.jpg" orbit-app/App/
           if [ -s "$ROOT/OrbitCloudAlpha.png" ]; then cp "$ROOT/OrbitCloudAlpha.png" orbit-app/App/; fi
+      - name: Generate release app icon
+        run: |
+          ROOT=orbit-app/App/Assets.xcassets
+          mkdir -p "$ROOT/AppIcon.appiconset"
+          printf '%s' '{"info":{"author":"xcode","version":1}}' > "$ROOT/Contents.json"
+          printf '%s' '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > "$ROOT/AppIcon.appiconset/Contents.json"
+          swift orbit-app/CoreBuild/ReleaseIcon.swift "$ROOT/AppIcon.appiconset/icon.png"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Test profile parsing and network settings
@@ -214,9 +221,12 @@ jobs:
           done
           ditto "$RUNNER_TEMP/hev-ios-bundle/licenses" "Payload/ORBIT.app/HEV-Licenses"
           /usr/bin/zip -qry ORBIT-xray-test.ipa Payload
-          unzip -l ORBIT-xray-test.ipa | head -40
+          python3 CoreBuild/verify_ipa.py ORBIT-xray-test.ipa
+          shasum -a 256 ORBIT-xray-test.ipa > ORBIT-xray-test.ipa.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: ORBIT-xray-test-IPA
-          path: orbit-app/ORBIT-xray-test.ipa
+          path: |
+            orbit-app/ORBIT-xray-test.ipa
+            orbit-app/ORBIT-xray-test.ipa.sha256
           if-no-files-found: error

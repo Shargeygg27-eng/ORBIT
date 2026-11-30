@@ -4,6 +4,7 @@ import NetworkExtension
 struct OrbitSubscriptionsView: View {
     @ObservedObject var store: ServerStore
     @ObservedObject var vpn: VPNController
+    var initialURL = ""
     @State private var input = ""
     @State private var preview: OrbitSubscriptionPreview?
     @State private var message = ""
@@ -52,6 +53,7 @@ struct OrbitSubscriptionsView: View {
                 if store.busy { ProgressView() }
                 if !message.isEmpty { Text(message).font(.caption) }
             }.navigationTitle("Подписки")
+                .onAppear { if input.isEmpty && !initialURL.isEmpty { input = initialURL } }
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
                 .alert("Удалить подписку и её серверы?", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } })) {
                     Button("Отмена", role: .cancel) { remove = nil }

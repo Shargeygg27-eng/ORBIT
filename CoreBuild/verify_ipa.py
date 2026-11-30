@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+import pathlib, plistlib, zipfile, sys, hashlib
+p=pathlib.Path(sys.argv[1])
+with zipfile.ZipFile(p) as z:
+    assert z.testzip() is None
+    names=set(z.namelist())
+    app="Payload/ORBIT.app/"
+    ext=app+"PlugIns/OrbitTunnel.appex/"
+    for name in [app+"ORBIT",app+"Info.plist",ext+"OrbitTunnel",ext+"Info.plist",app+"OrbitEarthDay.jpg",app+"OrbitEarthNight.jpg"]:
+        assert name in names,name
+    for root in [app,ext]:
+        for file in ["geoip.dat","geosite.dat","orbit-geo-catalog.json"]:
+            assert root+file in names,root+file
+    a=plistlib.loads(z.read(app+"Info.plist"))
+    e=plistlib.loads(z.read(ext+"Info.plist"))
+    assert e["CFBundleIdentifier"].startswith(a["CFBundleIdentifier"]+".")
+    assert e["NSExtension"]["NSExtensionPointIdentifier"]=="com.apple.networkextension.packet-tunnel"
+    assert a["MinimumOSVersion"].startswith("17.")
+    assert a.get("NSFaceIDUsageDescription")
+    print("Cloud layer:", app+"OrbitCloudAlpha.png" in names)
+    print("IPA layout, metadata and ZIP integrity verified.")
+print("SHA256:",hashlib.sha256(p.read_bytes()).hexdigest())
