@@ -12,6 +12,7 @@ struct OrbitIntelligenceView: View {
     @State private var lastTopic: OrbitAssistantTopic?
     @State private var topicEnglish = false
     @State private var showStudio = false
+    @State private var showHealth = false
     @State private var showNetwork = false
     @Environment(\.orbitAppearance) private var appearance
     @State private var pendingDNS = false
@@ -33,7 +34,8 @@ struct OrbitIntelligenceView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         if messages.isEmpty {
                             OrbitAssistantOrb().frame(maxWidth: .infinity)
-                            VStack(spacing: 6) { Text("ORBIT Intelligence").font(.system(size: 27, weight: .semibold)); Text("Локальный помощник · данные остаются на устройстве").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.bottom, 8)
+                            VStack(spacing: 6) { Text("ORBIT Intelligence 3.0").font(.system(size: 27, weight: .semibold)); Text("Локальный помощник · данные остаются на устройстве").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.bottom, 8)
+                            OrbitActionTile(title: "Живой анализ VPN", subtitle: "Состояние, причины отказа и рекомендации", symbol: "waveform.path.ecg") { showHealth = true }
                             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
                                 OrbitActionTile(title: "Подбор сервера", subtitle: "Найти оптимальный", symbol: "server.rack") { send("Подбери сервер") }
                                 OrbitActionTile(title: "Безопасность", subtitle: "Проверить защиту", symbol: "shield") { send("Проверь безопасность") }
@@ -74,7 +76,8 @@ struct OrbitIntelligenceView: View {
                 }.padding(5).orbitPanel(28).padding(.horizontal, 16).padding(.bottom, 12)
             }
             .background { OrbitSpaceBackground() }
-            .orbitPage("ORBIT Intelligence")
+            .orbitPage("ORBIT Intelligence 3.0")
+            .fullScreenCover(isPresented: $showHealth) { OrbitIntelligenceHealthView(store: store, vpn: vpn, metrics: metrics, adaptive: adaptive) }
             .alert("Включить DNS over HTTPS?", isPresented: $pendingDNS) {
                 Button("Отмена", role: .cancel) {}
                 Button("Применить") { setDNS() }
@@ -115,7 +118,7 @@ struct OrbitIntelligenceView: View {
             if !adaptive.message.isEmpty { Text(adaptive.message).font(.caption) }
         case .security, .status:
             Button("Запросить состояние туннеля") { vpn.refreshTunnelStatus() }.disabled(vpn.status != .connected && vpn.status != .reasserting)
-            if let info = vpn.tunnelStatus, vpn.status == .connected || vpn.status == .reasserting {
+            if let info = currentStatus {
                 Text("Ядро: \(info.engineRunning ? "работает" : "не работает"); мост: \(info.bridgeConnected ? "активен" : "недоступен"); DNS: \(info.dnsMode). Обновлено \(info.sampledAt.formatted(date: .omitted, time: .shortened)).").font(.caption)
             }
         case .speed:
@@ -141,6 +144,13 @@ struct OrbitIntelligenceView: View {
         let text = String(input.trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))
         guard !text.isEmpty else { return }
         let followup = text.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+        if ["диагностика", "живой анализ", "анализ vpn", "почему не работает интернет", "diagnostics", "analyze vpn"].contains(followup) {
+            lastIntent = nil; lastTopic = nil
+            messages.append(.init(user: true, text: "Живой анализ VPN"))
+            append("Открываю локальную диагностику. Настройки не изменяются.")
+            showHealth = true
+            return
+        }
         if let match = OrbitAssistantTopic.match(text) {
             lastIntent = nil; lastTopic = match.topic; topicEnglish = match.english
             messages.append(.init(user: true, text: match.label))
@@ -191,7 +201,7 @@ struct OrbitIntelligenceView: View {
         case .status: append("Статус iOS: \(vpn.label). Для актуальных данных ядра запросите состояние расширения.")
         case .engine:
             let choice = settings?.effectiveEngine.title ?? "не определено"
-            append("Выбранное ядро: " + choice + ". Активное ядро: " + (vpn.tunnelStatus?.activeEngine ?? "не подтверждено") + ". Xray поддерживает все имеющиеся режимы DNS; Ferrum — обычный DNS. sing-box и Mihomo пока требуют глобальный режим без собственных правил. Несовместимые настройки не отключаются автоматически.")
+            append("Выбранное ядро: " + choice + ". Активное ядро: " + (currentStatus?.activeEngine ?? "не подтверждено") + ". Xray поддерживает все имеющиеся режимы DNS; Ferrum — обычный DNS. sing-box и Mihomo пока требуют глобальный режим без собственных правил. Несовместимые настройки не отключаются автоматически.")
         case .routing:
             append(settings?.effectiveStrictProtection == true ? "Включена строгая защита; DIRECT запрещён." : settings?.effectiveSmartRouting == true ? "Умная маршрутизация включена: российские ресурсы по правилам DIRECT, остальные через VPN." : "Умная маршрутизация выключена. Проверьте собственные правила и DNS перед подключением.")
         case .unknown: append("Я пока не понял этот вопрос. Можно просто поздороваться или спросить про серверы, DNS, безопасность, ядра, подписки или скорость. Не отправляй ключи и пароли.")

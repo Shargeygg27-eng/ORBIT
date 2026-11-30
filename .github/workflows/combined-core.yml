@@ -1,5 +1,5 @@
 name: ORBIT — Main Build
-# Build 15: SHIELD / SPECTRE consent-gated network audit.
+# Build 16: local intelligence diagnosis and content-addressed icon cache.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
@@ -55,13 +55,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: orbit-source
-      - name: Typecheck release icon generator before compiling cores
-        run: |
-          swiftc -typecheck orbit-source/CoreBuild/ReleaseIcon.swift
-          python3 -c 'from pathlib import Path; Path("/tmp/orbit-test.ppm").write_bytes(b"P6\n16 8\n255\n"+bytes([35,70,100])*128)'
-          sips -s format jpeg /tmp/orbit-test.ppm --out /tmp/orbit-test.jpg
-          swift orbit-source/CoreBuild/ReleaseIcon.swift /tmp/orbit-test.png /tmp/orbit-test.jpg
-          test -s /tmp/orbit-test.png
       - name: Add verified asset directory bridge
         run: cp orbit-source/CoreBuild/orbit_asset_dir.go.txt libXray/orbit_asset_dir.go
       - name: Prepare combined module
@@ -208,13 +201,31 @@ jobs:
           fi
           cp "$ROOT/OrbitEarthDay.jpg" "$ROOT/OrbitEarthNight.jpg" orbit-app/App/
           if [ -s "$ROOT/OrbitCloudAlpha.png" ]; then cp "$ROOT/OrbitCloudAlpha.png" orbit-app/App/; fi
-      - name: Generate release app icon
+      - name: Compute release icon cache key
+        id: icon-input
+        run: |
+          echo "texture=$(shasum -a 256 orbit-app/App/OrbitEarthDay.jpg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Cache release app icon
+        id: icon-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/orbit-release-icon.png
+          key: orbit-release-icon-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('orbit-app/CoreBuild/ReleaseIcon.swift') }}-${{ steps.icon-input.outputs.texture }}
+      - name: Check icon generator on cache miss
+        if: steps.icon-cache.outputs.cache-hit != 'true'
+        run: |
+          swiftc -typecheck orbit-app/CoreBuild/ReleaseIcon.swift
+      - name: Generate or install cached release app icon
         run: |
           ROOT=orbit-app/App/Assets.xcassets
           mkdir -p "$ROOT/AppIcon.appiconset"
           printf '%s' '{"info":{"author":"xcode","version":1}}' > "$ROOT/Contents.json"
           printf '%s' '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > "$ROOT/AppIcon.appiconset/Contents.json"
-          swift orbit-app/CoreBuild/ReleaseIcon.swift "$ROOT/AppIcon.appiconset/icon.png" orbit-app/App/OrbitEarthDay.jpg
+          if [ "${{ steps.icon-cache.outputs.cache-hit }}" != "true" ]; then
+            swift orbit-app/CoreBuild/ReleaseIcon.swift "$RUNNER_TEMP/orbit-release-icon.png" orbit-app/App/OrbitEarthDay.jpg
+          fi
+          test -s "$RUNNER_TEMP/orbit-release-icon.png"
+          cp "$RUNNER_TEMP/orbit-release-icon.png" "$ROOT/AppIcon.appiconset/icon.png"
           test "$(sips -g pixelWidth -g pixelHeight "$ROOT/AppIcon.appiconset/icon.png" | grep -c 1024)" = 2
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -247,6 +258,11 @@ jobs:
         run: |
           swiftc Shared/OrbitSpectrePolicy.swift CoreBuild/SpectreChecks.swift -o "$RUNNER_TEMP/spectre-checks"
           "$RUNNER_TEMP/spectre-checks"
+      - name: Test Intelligence policy
+        working-directory: orbit-app
+        run: |
+          swiftc Shared/OrbitAdaptiveRank.swift Shared/OrbitIntelligencePolicy.swift CoreBuild/IntelligenceChecks.swift -o "$RUNNER_TEMP/intelligence-checks"
+          "$RUNNER_TEMP/intelligence-checks"
       - name: Test StealthSurfConnect package
         working-directory: orbit-app/StealthSurfConnect
         run: swift test
