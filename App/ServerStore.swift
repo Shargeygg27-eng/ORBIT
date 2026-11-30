@@ -6,6 +6,7 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     let link: String
     var stealthSurfConfigID: Int? = nil
     var probeSamples: [OrbitProbeSample]? = nil
+    var networkObservations: [OrbitNetworkObservation]? = nil
     var latestTCPProbe: OrbitProbeSample? { probeSamples?.last(where: { $0.method == "tcp" }) }
     var subscription: OrbitSubscriptionSource? = nil
     var favorite: Bool? = nil
@@ -54,7 +55,7 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         var next = servers
         if let index = next.firstIndex(where: { $0.stealthSurfConfigID == configID }) {
             let previous = next[index]
-            next[index] = OrbitServer(id: previous.id, link: link, stealthSurfConfigID: configID, probeSamples: previous.link == link ? previous.probeSamples : nil, favorite: previous.favorite, customName: previous.customName, mapCountry: previous.mapCountry)
+            next[index] = OrbitServer(id: previous.id, link: link, stealthSurfConfigID: configID, probeSamples: previous.link == link ? previous.probeSamples : nil, networkObservations: previous.link == link ? previous.networkObservations : nil, favorite: previous.favorite, customName: previous.customName, mapCountry: previous.mapCountry)
         } else {
             next.append(OrbitServer(link: link, stealthSurfConfigID: configID))
         }
@@ -71,10 +72,35 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         try persist(next)
         servers = next
     }
+    func recordNetworkObservation(_ status: OrbitTunnelStatus) throws {
+        guard UserDefaults.standard.object(forKey: "orbit.network.memory") as? Bool ?? true,
+              let id = status.activeProfileID, let entry = status.networkObservation,
+              let index = servers.firstIndex(where: { $0.id == id }),
+              !(servers[index].networkObservations ?? []).contains(where: { $0.episode == entry.episode }),
+              let revision = status.profileRevision,
+              OrbitNetworkObservation.profileRevision(servers[index].link) == revision else { return }
+        var next = servers
+        next[index].networkObservations = OrbitNetworkObservation.recent((next[index].networkObservations ?? []) + [entry])
+        try persist(next)
+        servers = next
+    }
+    func clearNetworkMemory() throws {
+        var next = servers
+        for index in next.indices { next[index].networkObservations = nil }
+        try persist(next)
+        servers = next
+    }
     func ranked(mode: OrbitAdaptiveRank.Mode, network: String?) -> [OrbitServer] {
-        servers.compactMap { server -> (OrbitServer, Double)? in
-            guard let score = OrbitAdaptiveRank.score(server.probeSamples ?? [], mode: mode, network: network, transportRevision: OrbitNetworkSettings.load().effectiveTransport.revision, method: "tcp") else { return nil }
-            return (server, score)
+        let settings = OrbitNetworkSettings.load()
+        let revision = OrbitNetworkObservation.policyRevision(settings)
+        let useMemory = UserDefaults.standard.object(forKey: "orbit.network.memory") as? Bool ?? true
+        return servers.compactMap { server -> (OrbitServer, Double)? in
+            guard let score = OrbitAdaptiveRank.score(server.probeSamples ?? [], mode: mode, network: network, transportRevision: settings.effectiveTransport.revision, method: "tcp") else { return nil }
+            // A small tie-break in stability mode only, never a substitute for
+            // a fresh successful TCP observation.
+            let count = useMemory && mode == .stability && network != nil && revision != nil
+                ? OrbitNetworkObservation.recent(server.networkObservations ?? []).filter { $0.network == network && $0.policyRevision == revision }.count : 0
+            return (server, score - Double(min(count, 3)) * 5)
         }.sorted { $0.1 < $1.1 }.map { $0.0 }
     }
     func recommended(mode: OrbitAdaptiveRank.Mode, network: String? = nil) -> OrbitServer? {

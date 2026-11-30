@@ -10,6 +10,9 @@ struct OrbitAdaptiveView: View {
     @AppStorage("orbit.adaptive.mode") private var mode = OrbitAdaptiveRank.Mode.stability.rawValue
     @AppStorage("orbit.adaptive.autoSelect") private var autoSelect = false
     @AppStorage("orbit.adaptive.failover") private var failover = false
+    @AppStorage("orbit.network.memory") private var rememberNetwork = true
+    @State private var memoryMessage = ""
+    @State private var confirmClearMemory = false
     @Environment(\.dismiss) private var dismiss
     private var selectedMode: OrbitAdaptiveRank.Mode { .init(rawValue: mode) ?? .stability }
     private var offline: Bool { [.invalid, .disconnected].contains(vpn.status) }
@@ -43,6 +46,20 @@ struct OrbitAdaptiveView: View {
                     }.orbitListRows()
                 }
                 if scope != .auto {
+                    Section("Network Memory") {
+                        Toggle("Запоминать работу туннеля", isOn: $rememberNetwork)
+                        Text("Локальные наблюдения после 60 секунд работы ядра и моста. Хранятся в зашифрованном каталоге до 30 дней; это не подтверждение доступности интернета. В режиме стабильности свежий TCP-пинг имеет приоритет.").font(.caption).foregroundStyle(.secondary)
+                        if let profile = store.servers.first(where: { $0.id == store.selected }),
+                           let kind = adaptive.networkKind,
+                           let last = OrbitNetworkObservation.recent(profile.networkObservations ?? []).last(where: { $0.network == kind }) {
+                            LabeledContent("Последнее наблюдение", value: last.date.formatted(date: .abbreviated, time: .shortened))
+                            LabeledContent("Ядро", value: last.engine)
+                            LabeledContent("Мост", value: last.bridge)
+                            LabeledContent("MTU", value: String(last.mtu))
+                        } else { Text("Нет наблюдений для выбранного сервера и типа сети.").font(.caption) }
+                        Button("Очистить историю", role: .destructive) { confirmClearMemory = true }
+                        if !memoryMessage.isEmpty { Text(memoryMessage).font(.caption) }
+                    }.orbitListRows()
                 Section("TCP-пинг серверов") {
                     Text("При отключённом ORBIT измеряется время TCP-подключения к адресу и порту сервера, включая DNS при необходимости. UDP-only профили не проверяются. TCP не подтверждает авторизацию прокси или доступность интернета.").font(.caption)
                     if adaptive.busy {
@@ -71,6 +88,13 @@ struct OrbitAdaptiveView: View {
                 }.orbitListRows()
                 }
             }.orbitList().orbitPage(scope == .auto ? "Авторежим" : scope == .network ? "Автовыбор по сети" : "ORBIT Adaptive")
+                .alert("Очистить Network Memory?", isPresented: $confirmClearMemory) {
+                    Button("Отмена", role: .cancel) {}
+                    Button("Очистить", role: .destructive) {
+                        do { try store.clearNetworkMemory(); memoryMessage = "История очищена." }
+                        catch { memoryMessage = "Не удалось очистить историю." }
+                    }
+                } message: { Text("Профили, подписки и TCP-проверки останутся.") }
 
         }.preferredColorScheme(.dark)
     }

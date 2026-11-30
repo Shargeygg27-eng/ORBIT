@@ -311,6 +311,9 @@ struct Dashboard: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { handleShortcut(); if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) } }
         }
+        .onChange(of: vpn.tunnelStatus?.networkObservation?.episode) { _, _ in
+            if vpn.status == .connected, let info = vpn.tunnelStatus { try? store.recordNetworkObservation(info) }
+        }
         .onChange(of: vpn.tunnelStatus?.activeProfileID) { _, _ in
             if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
         }

@@ -31,4 +31,6 @@ struct OrbitTunnelStatus: Codable {
     var requestedBridge: String? = nil
     var bridgeFallbackReason: String? = nil
     var controllerVersion: String? = nil
+    var networkObservation: OrbitNetworkObservation? = nil
+    var profileRevision: String? = nil
 }

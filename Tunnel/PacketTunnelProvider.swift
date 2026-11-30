@@ -31,6 +31,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var memoryPeak: UInt64?
     private var bridgeFallbackReason: String?
     private var localProxyPort: Int?
+    private var bridgeUnsafeToReplace = false
+    private var observedNetwork: String?
+    private var observationEpisode = UUID()
+    private var activeProfileRevision: String?
+    private var activePolicyRevision: String?
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let profile = options?["serverLink"] as? String,
@@ -48,7 +53,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         catch { completionHandler(error); return }
         queue.async {
-            guard self.pendingStart == nil, self.bridge == nil, self.activeNetwork == nil else {
+            guard self.pendingStart == nil, self.bridge == nil, self.activeNetwork == nil, !self.bridgeUnsafeToReplace else {
                 completionHandler(TunnelFailure.busy); return
             }
             // The extension also checks saved OS policy, not only app-supplied flags.
@@ -74,6 +79,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     do {
                         try self.startBridge(profile: profile, network: network)
                         self.activeProfile = profile
+                        self.activeProfileRevision = OrbitNetworkObservation.profileRevision(profile)
+                        self.activePolicyRevision = OrbitNetworkObservation.policyRevision(network)
+                        self.observationEpisode = UUID()
+                        self.observedNetwork = nil
                         self.activeProfileID = profileID ?? plan?.primaryID
                         self.alternatives = network.effectiveRecovery ? (plan?.alternatives ?? []) : []
                         self.failoverCount = 0
@@ -86,7 +95,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         self.recovery.reset()
                         self.healthySince = Date()
                         self.startWatchdog()
-                        if network.effectiveRecovery { self.startPathMonitor() }
+                        self.startPathMonitor()
                         self.finishStart(nil)
                         self.readPackets()
                     } catch {
@@ -99,6 +108,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func startBridge(profile: String, network: OrbitNetworkSettings) throws {
+        guard !bridgeUnsafeToReplace else { throw TunnelFailure.busy }
         let port: Int
         do { port = try engine.start(profile: profile, settings: network) }
         catch {
@@ -142,7 +152,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func stopPacketBridgeForFallback() -> Bool {
         guard let hev = bridge as? HEVPacketBridge else { return false }
         hev.stop()
-        guard hev.safeToReplace else { return false }
+        guard hev.safeToReplace else { bridgeUnsafeToReplace = true; return false }
         bridge = nil
         return true
     }
@@ -155,6 +165,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         bridgeFallbackReason = "HEV: потеря моста"
         do {
             try attachBridge(.outline, port: port, mtu: network.mtu)
+            observationEpisode = UUID()
+            healthySince = Date()
             readPackets()
             return true
         } catch {
@@ -181,6 +193,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             let signature = path.availableInterfaces.filter { path.usesInterfaceType($0.type) }
                 .map { $0.name }.sorted().joined(separator: ",")
             let previous = self.pathSignature
+            let priorKind = self.observedNetwork
+            self.observedNetwork = !self.pathAvailable ? nil :
+                path.usesInterfaceType(.wifi) ? "wifi" :
+                path.usesInterfaceType(.cellular) ? "cellular" :
+                path.usesInterfaceType(.wiredEthernet) ? "wired" : "other"
+            if priorKind != self.observedNetwork || previous != signature {
+                self.observationEpisode = UUID()
+                self.healthySince = self.pathAvailable && !self.recovering && self.bridge != nil ? Date() : nil
+            }
+            // Observe network type even with automatic recovery disabled.
+            guard self.activeNetwork?.effectiveRecovery == true else { self.pathSignature = self.pathAvailable ? signature : nil; return }
             if !self.pathAvailable {
                 if self.bridge != nil { self.beginRecovery(TunnelFailure.bridgeDisconnected) }
                 return
@@ -230,6 +253,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 try self.startBridge(profile: candidate, network: network)
                 if candidate != profile { self.failoverCount += 1 }
                 self.activeProfile = candidate
+                self.activeProfileRevision = OrbitNetworkObservation.profileRevision(candidate)
+                self.observationEpisode = UUID()
                 self.activeProfileID = candidateID
                 self.recovering = false
                 self.reasserting = false
@@ -290,6 +315,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             status.memorySampledPeakBytes = self.memoryPeak
             status.requestedBridge = network.effectiveBridge.title
             status.bridgeFallbackReason = self.bridgeFallbackReason
+            status.profileRevision = self.activeProfileRevision
+            if status.engineRunning, status.bridgeConnected, !self.recovering, !self.failClosed,
+               let since = self.healthySince, status.sampledAt.timeIntervalSince(since) >= 60,
+               let kind = self.observedNetwork, let name = status.activeEngine, let revision = self.activePolicyRevision {
+                status.networkObservation = .init(episode: self.observationEpisode, date: status.sampledAt, network: kind, engine: name, bridge: status.bridge, mtu: status.mtu, policyRevision: revision)
+            }
             completionHandler?(try? JSONEncoder().encode(status))
         }
     }
@@ -370,6 +401,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         reasserting = false
         activeNetwork = nil
         activeProfile = nil
+        activeProfileRevision = nil
+        activePolicyRevision = nil
+        observedNetwork = nil
         activeProfileID = nil
         alternatives.removeAll()
         startedAt = nil
@@ -379,6 +413,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func stopBridge() {
         bridge?.stop()
+        if let hev = bridge as? HEVPacketBridge, !hev.safeToReplace { bridgeUnsafeToReplace = true }
         bridge = nil
         localProxyPort = nil
         try? engine.stop()

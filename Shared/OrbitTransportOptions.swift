@@ -19,7 +19,7 @@ struct OrbitTransportOptions: Codable, Equatable {
     var grpcMultiMode: Bool? = nil
     var isDefault: Bool { self == Self() }
     var revision: String? {
-        isDefault ? nil : [fingerprint.rawValue, mux.rawValue, String(fragmentation), String(xhttpPadding), String(xhttpXmux), String(grpcMultiMode ?? false)].joined(separator: ":")
+        isDefault ? nil : ["v2", fingerprint.rawValue, mux.rawValue, String(fragmentation), String(xhttpPadding), String(xhttpXmux), grpcMultiMode.map { $0 ? "on" : "off" } ?? "profile"].joined(separator: ":")
     }
 
     /// Returns only the effective proxy and optional internal dialer dependency.
