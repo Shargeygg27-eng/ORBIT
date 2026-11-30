@@ -50,6 +50,12 @@ struct OrbitNetworkSettings: Codable, Equatable {
     // Optional for backwards-compatible decoding of already saved v1 settings.
     var dnsMode: DNSMode? = nil
     var customDoH: String? = nil
+    // DoH-specific options; plain DNS and experimental FakeDNS retain their behavior.
+    var dohFallback: DNS? = nil
+    var dohTimeoutMs: Int? = nil
+    var dohCacheEnabled: Bool? = nil
+    var effectiveDoHTimeout: Int { dohTimeoutMs ?? 5000 }
+    var effectiveDoHCache: Bool { dohCacheEnabled ?? true }
     var domainStrategy: DomainStrategy? = nil
     var quietLogs: Bool? = nil
     enum Bridge: String, Codable, CaseIterable, Identifiable {
@@ -101,6 +107,15 @@ struct OrbitNetworkSettings: Codable, Equatable {
             return raw
         }
     }
+    func fallbackDoHEndpoint() throws -> String? {
+        guard effectiveDNSMode == .doh, let fallback = dohFallback else { return nil }
+        guard fallback != .custom, fallback != dns else { throw Invalid.settings }
+        var copy = self
+        copy.dns = fallback
+        let endpoint = try copy.dohEndpoint()
+        guard endpoint != (try dohEndpoint()) else { throw Invalid.settings }
+        return endpoint
+    }
     func tunnelDNSServers() throws -> [String] {
         if effectiveDNSMode != .plain { _ = try dohEndpoint(); return [Self.virtualDNS] }
         return try dnsServers()
@@ -145,6 +160,8 @@ struct OrbitNetworkSettings: Codable, Equatable {
         guard (1280...1500).contains(mtu), rules.count <= 100,
               [wifiMTU, cellularMTU].compactMap({ $0 }).allSatisfy({ (1280...1500).contains($0) }) else { throw Invalid.settings }
         _ = try tunnelDNSServers()
+        guard (2000...8000).contains(effectiveDoHTimeout) else { throw Invalid.settings }
+        _ = try fallbackDoHEndpoint()
         if [.singBox, .mihomo].contains(effectiveEngine), !nativeCompatible { throw Invalid.settings }
         if effectiveEngine == .ferrum, effectiveDNSMode != .plain { throw Invalid.settings }
         if effectiveDNSMode == .split {
@@ -277,8 +294,14 @@ struct OrbitNetworkSettings: Codable, Equatable {
                 ["action": "hijack", "qType": "1,28"],
                 ["action": "return", "rCode": 0]
             ]]])
-            let realResolver: [String: Any] = ["address": try dohEndpoint(), "tag": "orbit-resolver", "timeoutMs": 5000]
+            let realResolver: [String: Any] = ["address": try dohEndpoint(), "tag": "orbit-resolver", "timeoutMs": effectiveDNSMode == .doh ? effectiveDoHTimeout : 5000]
             var resolvers: [[String: Any]] = [realResolver]
+            let fallback = try fallbackDoHEndpoint()
+            if let fallback {
+                // Both resolvers use the same explicitly proxied inbound tag.
+                // No local/system/plain DNS fallback is inserted.
+                resolvers.append(["address": fallback, "tag": "orbit-resolver", "timeoutMs": effectiveDoHTimeout])
+            }
             if effectiveDNSMode == .split {
                 // A fixed DNS-only redirect avoids a system bootstrap lookup for this DoH hostname.
                 // Only this resolver's tagged requests can use this outbound.
@@ -296,7 +319,12 @@ struct OrbitNetworkSettings: Codable, Equatable {
                 ]
             }
             root["dns"] = ["tag": "orbit-resolver", "servers": resolvers,
-                "disableFallback": effectiveDNSMode != .fake && effectiveDNSMode != .split, "queryStrategy": "UseIP", "useSystemHosts": false]
+                "disableFallback": effectiveDNSMode != .fake && effectiveDNSMode != .split && fallback == nil, "queryStrategy": "UseIP", "useSystemHosts": false]
+            if effectiveDNSMode == .doh, var dns = root["dns"] as? [String: Any] {
+                dns["disableCache"] = !effectiveDoHCache
+                // Keep queries sequential; no parallel duplicate requests.
+                root["dns"] = dns
+            }
             if effectiveDNSMode == .split, var dns = root["dns"] as? [String: Any] {
                 dns["disableFallbackIfMatch"] = true
                 root["dns"] = dns

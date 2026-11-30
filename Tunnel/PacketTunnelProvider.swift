@@ -310,6 +310,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             status.geoUpdatePending = OrbitGeoStore.shared.pending
             status.activeEngine = self.engine.activeName
             status.controllerVersion = "Rust · ABI 1"
+            status.sessionIdentity = self.sessionID
+            if network.effectiveDNSMode == .doh {
+                status.dnsFallbackConfigured = (try? network.fallbackDoHEndpoint()) != nil
+                status.dnsTimeoutMs = network.effectiveDoHTimeout
+                status.dnsCacheConfigured = network.effectiveDoHCache
+            }
             status.lastEngineRecovery = self.lastEngineRecovery
             status.smartRouting = network.effectiveSmartRouting
             status.strictProtection = network.effectiveStrictProtection

@@ -34,4 +34,8 @@ struct OrbitTunnelStatus: Codable {
     var networkObservation: OrbitNetworkObservation? = nil
     var profileRevision: String? = nil
     var lastEngineRecovery: String? = nil
+    var sessionIdentity: UUID? = nil
+    var dnsFallbackConfigured: Bool? = nil
+    var dnsTimeoutMs: Int? = nil
+    var dnsCacheConfigured: Bool? = nil
 }

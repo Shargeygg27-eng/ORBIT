@@ -37,8 +37,20 @@ struct OrbitNetworkSettingsView: View {
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                         }
                     }
+                    if draft.effectiveDNSMode == .doh {
+                        Picker("Резервный DoH", selection: Binding<OrbitNetworkSettings.DNS?>(get: { draft.dohFallback }, set: { draft.dohFallback = $0 })) {
+                            Text("Нет").tag(OrbitNetworkSettings.DNS?.none)
+                            ForEach(OrbitNetworkSettings.DNS.allCases.filter { $0 != .custom && $0 != draft.dns }) { item in
+                                Text(item.title).tag(Optional(item))
+                            }
+                        }
+                        .onChange(of: draft.dns) { _, value in if draft.dohFallback == value { draft.dohFallback = nil } }
+                        Stepper("Тайм-аут: \(draft.effectiveDoHTimeout / 1000) с", value: Binding(get: { draft.effectiveDoHTimeout }, set: { draft.dohTimeoutMs = $0 }), in: 2000...8000, step: 1000)
+                        Toggle("DNS-кеш", isOn: Binding(get: { draft.effectiveDoHCache }, set: { draft.dohCacheEnabled = $0 }))
+                        Text("Резервный сервер также получает запросы по HTTPS через прокси. Используется последовательно при неудаче основного. Обычный DNS не включается автоматически.").font(.caption).foregroundStyle(.secondary)
+                    }
                     if draft.effectiveDNSMode == .split { Text("Российские домены: Яндекс DNS напрямую по HTTPS. Остальные: выбранный DoH через VPN. При ошибке российского DNS нет переключения на другой резолвер. Несовместимо со строгим режимом и Ferrum.").font(.caption).foregroundStyle(.secondary) }
-                    else { Text(draft.effectiveDNSMode == .fake ? "Виртуальные IPv4/IPv6 с обратным преобразованием в домены; внутренние запросы используют DoH. Требует Sniffing и AsIs. Несовместимо с DIRECT и IP/GeoIP-правилами в этой версии. После переподключения старые записи DNS могут временно не работать." : draft.effectiveDNSMode == .doh ? "A/AAAA-запросы через HTTPS и прокси, без отката на обычный DNS. Для других типов записей возвращается пустой ответ. Требует испытания на устройстве." : "Обычный DNS через прокси.").font(.caption).foregroundStyle(.secondary) }
+                    else { Text(draft.effectiveDNSMode == .fake ? "Виртуальные IPv4/IPv6 с обратным преобразованием в домены; внутренние запросы используют DoH. Требует Sniffing и AsIs. Несовместимо с DIRECT и IP/GeoIP-правилами в этой версии. После переподключения старые записи DNS могут временно не работать." : draft.effectiveDNSMode == .doh ? "A/AAAA-запросы через HTTPS и прокси. Резервный DoH опционален; отката на обычный DNS нет. Для других типов записей возвращается пустой ответ. Требует испытания на устройстве." : "Обычный DNS через прокси.").font(.caption).foregroundStyle(.secondary) }
                 }.orbitListRows()
                 }
                 if scope == .all || scope == .connection {

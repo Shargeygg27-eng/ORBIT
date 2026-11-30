@@ -43,6 +43,22 @@ import Foundation
         precondition(try! OrbitRoutePreview.preview(host: "192.0.3.25", port: 443, transport: "tcp", settings: routing).hasPrefix("PROXY"))
         routing.rules = [.init(kind: .geoip, value: "RU", target: .block)]
         precondition(try! OrbitRoutePreview.preview(host: "192.0.2.25", port: 443, transport: "tcp", settings: routing).hasPrefix("Не определено"))
-        print("Universal config, network memory, adaptive MTU and route preview checks passed")
+        var dns = OrbitNetworkSettings(); dns.dnsMode = .doh; dns.dohFallback = .quad9
+        dns.dohTimeoutMs = 3000; dns.dohCacheEnabled = false; dns.strictProtection = true
+        let generated = try dns.config(["outbounds": [["protocol": "vless"]]], port: 1080)
+        let dnsRoot = generated["dns"] as! [String: Any]
+        let resolvers = dnsRoot["servers"] as! [[String: Any]]
+        precondition(resolvers.count == 2 && dnsRoot["disableFallback"] as? Bool == false)
+        precondition(dnsRoot["disableCache"] as? Bool == true)
+        precondition(resolvers.allSatisfy { ($0["address"] as? String)?.hasPrefix("https://") == true && $0["tag"] as? String == "orbit-resolver" && $0["timeoutMs"] as? Int == 3000 })
+        let dnsRules = (generated["routing"] as! [String: Any])["rules"] as! [[String: Any]]
+        precondition(dnsRules[0]["outboundTag"] as? String == "orbit-proxy")
+        precondition(!dnsRules.contains { $0["outboundTag"] as? String == "orbit-direct" })
+        dns.dohFallback = .cloudflare
+        do { try dns.validate(); fatalError("accepted duplicate DoH resolver") } catch {}
+        dns.dohFallback = nil
+        let single = try dns.config(["outbounds": [["protocol":"vless"]]], port: 1080)
+        precondition((single["dns"] as! [String: Any])["disableFallback"] as? Bool == true)
+        print("Universal config, network memory, adaptive MTU, DNS and route preview checks passed")
     }
 }
