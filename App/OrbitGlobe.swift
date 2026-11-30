@@ -4,6 +4,7 @@ import UIKit
 
 struct OrbitGlobe: UIViewRepresentable {
     let connected: Bool
+    var motion: Bool = true
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
         let scene = SCNScene()
@@ -87,8 +88,12 @@ struct OrbitGlobe: UIViewRepresentable {
         }
         globe.eulerAngles.y = -0.25
         globe.runAction(.repeatForever(.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: 100)))
-        view.isPlaying = true
+        view.isPlaying = motion
+        view.scene?.isPaused = !motion
         return view
     }
-    func updateUIView(_ view: SCNView, context: Context) {}
+    func updateUIView(_ view: SCNView, context: Context) {
+        view.isPlaying = motion
+        view.scene?.isPaused = !motion
+    }
 }

@@ -20,6 +20,15 @@ struct Dashboard: View {
     @State private var showAdaptive = false
     @State private var showTransport = false
     @State private var showEngine = false
+    @State private var showStudio = false
+    @AppStorage(OrbitAppearance.themeKey) private var themeName = OrbitTheme.darkViolet.rawValue
+    @AppStorage(OrbitAppearance.glowKey) private var glow = 0.65
+    @AppStorage(OrbitAppearance.starsKey) private var stars = true
+    @AppStorage(OrbitAppearance.motionKey) private var motion = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var appearance: OrbitAppearance {
+        .init(theme: OrbitTheme(rawValue: themeName) ?? .darkViolet, glow: glow, stars: stars, motion: motion && !reduceMotion)
+    }
     @State private var tab = 0
     @State private var showImport = false
     @State private var showStealthSurf = false
@@ -33,16 +42,14 @@ struct Dashboard: View {
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
             let globeHeight = max(80, min(geo.size.width * 0.98, geo.size.height - 285))
             ZStack {
-                Color.black.ignoresSafeArea()
-                RadialGradient(colors: [.clear, .black], center: .init(x: 0.5, y: 0.36), startRadius: 0, endRadius: geo.size.width * 0.8)
-                    .ignoresSafeArea().allowsHitTesting(false)
+                OrbitSpaceBackground()
                 VStack(spacing: compact ? 7 : 12) {
                     Text("ORBIT").font(.system(size: 26, weight: .light)).tracking(8).frame(maxWidth: .infinity)
                     if tab == 0 {
                         VStack(spacing: compact ? 7 : 10) {
-                                OrbitGlobe(connected: connected).frame(height: globeHeight)
+                                OrbitGlobe(connected: connected, motion: appearance.motion).frame(height: globeHeight)
                                     .background {
-                                        Circle().strokeBorder(.white.opacity(0.28), lineWidth: 12)
+                                        Circle().strokeBorder(appearance.theme.edge.opacity(0.34 * appearance.intensity), lineWidth: 12)
                                             .blur(radius: 24).padding(10)
                                     }
                                 HStack(spacing: 9) {
@@ -64,7 +71,7 @@ struct Dashboard: View {
                                             .font(.system(size: 29, weight: .light))
                                             .frame(width: 76, height: 76)
                                             .orbitGlass()
-                                            .shadow(color: .white.opacity(connected ? 0.45 : 0.06), radius: 15)
+                                            .shadow(color: appearance.theme.edge.opacity(connected ? 0.45 * appearance.intensity : 0.06), radius: 15)
                                     }.accessibilityLabel(active ? "Отключить" : "Подключить").disabled(adaptive.busy && !active)
                                     Button { tab = 1 } label: {
                                         HStack(spacing: 12) {
@@ -101,6 +108,7 @@ struct Dashboard: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
                                 Text("Настройки").font(.title2.bold())
+                                Button { showStudio = true } label: { Label("ORBIT Studio · Темы", systemImage: "sparkles").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Button { showAdaptive = true } label: { Label("ORBIT Adaptive", systemImage: "waveform.path.ecg").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Button { showEngine = true } label: { Label("Сетевой движок", systemImage: "cpu").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Button { showTransport = true } label: { Label("ORBIT Transport", systemImage: "point.3.connected.trianglepath.dotted").frame(maxWidth: .infinity).padding(14).orbitGlass() }
@@ -125,6 +133,7 @@ struct Dashboard: View {
                 }.frame(maxWidth: 600).padding(.horizontal, inset).padding(.vertical, compact ? 3 : 6)
             }
         }.foregroundStyle(.white).buttonStyle(.plain).preferredColorScheme(.dark)
+        .environment(\.orbitAppearance, appearance)
         .task { try? await vpn.load() }
         #if canImport(StealthSurfConnect)
         .sheet(isPresented: $showStealthSurf) {
@@ -138,6 +147,7 @@ struct Dashboard: View {
             }
         }
         #endif
+        .sheet(isPresented: $showStudio) { OrbitStudioView() }
         .sheet(isPresented: $showEngine) { OrbitEngineView(vpn: vpn) }
         .sheet(isPresented: $showTransport) { OrbitTransportView(store: store, vpn: vpn) }
         .sheet(isPresented: $showAdaptive) { OrbitAdaptiveView(store: store, vpn: vpn, adaptive: adaptive) }
@@ -172,30 +182,5 @@ struct Dashboard: View {
             Text(name).font(.caption2).foregroundStyle(.secondary)
             Text(value).font(.caption2.monospaced()).lineLimit(2).minimumScaleFactor(0.55)
         }.frame(maxWidth: .infinity).padding(.vertical, 8).orbitGlass()
-    }
-}
-
-private extension View {
-    func orbitGlass() -> some View {
-        self.background {
-            Capsule().fill(Color.clear)
-        }
-        .overlay {
-            Capsule().strokeBorder(LinearGradient(stops: [
-                .init(color: .white.opacity(0.85), location: 0),
-                .init(color: .white.opacity(0.12), location: 0.36),
-                .init(color: .white.opacity(0.08), location: 0.62),
-                .init(color: .white.opacity(0.65), location: 1)
-            ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
-            .allowsHitTesting(false)
-        }
-        .overlay {
-            Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.30), .clear, .white.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 5)
-                .blur(radius: 1.6).clipShape(Capsule()).allowsHitTesting(false)
-        }
-        .overlay {
-            Capsule().inset(by: 3).stroke(LinearGradient(colors: [.white.opacity(0.32), .clear, .white.opacity(0.12)], startPoint: .top, endPoint: .bottom), lineWidth: 0.7).allowsHitTesting(false)
-        }
-        .contentShape(Capsule())
     }
 }
