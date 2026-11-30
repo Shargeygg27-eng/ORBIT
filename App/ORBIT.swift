@@ -94,6 +94,21 @@ struct Dashboard: View {
     private var red: Color { Color(red: 0.93, green: 0.23, blue: 0.28) }
     @State private var showSecurity = false
     private var connected: Bool { vpn.status == .connected }
+    private var homeStatusPolling: Bool {
+        [.connected, .reasserting].contains(vpn.status) &&
+        tab == 0 && scenePhase == .active && !introPresented && !expandedLocations &&
+        !showHistory && qrShare == nil && mapEditing == nil &&
+        !showIntelligence && !showStealthSurf && !showSubscriptions && !showStudio &&
+        !showEngine && !showTransport && !showAdaptive && !showSecurity && !showNetworkSettings && !showImport
+    }
+    private var homeTunnelMemory: String {
+        guard [.connected, .reasserting].contains(vpn.status) else { return "—" }
+        guard let status = vpn.tunnelStatus, let bytes = status.memoryFootprintBytes,
+              (0...8).contains(Date().timeIntervalSince(status.sampledAt)) else {
+            return vpn.checkingStatus ? "Измерение…" : "—"
+        }
+        return String(format: "%.1f МБ", locale: Locale(identifier: "ru_RU"), Double(bytes) / 1_000_000)
+    }
     private var active: Bool { connected || vpn.status == .connecting || vpn.status == .reasserting }
     private var globePowerEnabled: Bool { !globePowerInFlight && !(adaptive.busy && !active) && vpn.status != .disconnecting }
     private var globeStatus: String {
@@ -163,9 +178,9 @@ struct Dashboard: View {
         GeometryReader { geo in
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
-            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 318))
+            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 351))
             let introCenter = geo.size.height * 0.39
-            let statusHeight: CGFloat = 100
+            let statusHeight: CGFloat = 133
             let freeSpace = max(0, geo.size.height - (compact ? 3 : 6) - 54 - globeHeight - statusHeight - 10 - 136)
             let globeHomeCenter = CGFloat(54) + (compact ? 3 : 6) + freeSpace * 0.5 + globeHeight / 2
             let introShift = introCenter - globeHomeCenter
@@ -277,6 +292,13 @@ struct Dashboard: View {
         }
         .task(id: homeProbeKey) {
             if let key = homeProbeKey { await refreshHomeProbe(key) }
+        }
+        .task(id: homeStatusPolling) {
+            guard homeStatusPolling else { return }
+            while !Task.isCancelled && homeStatusPolling {
+                vpn.refreshTunnelStatus()
+                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { break }
+            }
         }
         .task {
             guard introPresented else { introFinished = true; return }
@@ -437,6 +459,16 @@ struct Dashboard: View {
                 Spacer(minLength: 8)
                 Text(homeTCPValue).font(.system(size: 13, weight: .medium, design: .monospaced))
                     .foregroundStyle(Color.white.opacity(homeTCPValue == "—" ? 0.45 : 0.94))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }.padding(.horizontal, 12).frame(height: 32)
+                .accessibilityElement(children: .combine)
+            Divider().opacity(0.12).padding(.horizontal, 12)
+            HStack(spacing: 6) {
+                Image(systemName: "memorychip").font(.system(size: 12, weight: .light)).foregroundStyle(.secondary)
+                Text("Память туннеля").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(homeTunnelMemory).font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(homeTunnelMemory == "—" ? 0.45 : 0.94))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }.padding(.horizontal, 12).frame(height: 32)
                 .accessibilityElement(children: .combine)
