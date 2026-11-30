@@ -75,16 +75,7 @@ struct Dashboard: View {
                             }
                         }
                     } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 16) {
-                                Text("Настройки").font(.title2.bold())
-                                Text("Диагностика").font(.headline)
-                                HStack { metric("IP", metrics.ip, "location"); metric("HTTP", metrics.latency, "arrow.left.arrow.right"); metric("Скорость", metrics.speed, "speedometer") }
-                                Button { Task { await metrics.measure() } } label: { Text("Проверить соединение").padding(12).orbitGlass() }.disabled(metrics.busy || !connected)
-                                Text(metrics.message).font(.caption)
-                                Text("ORBIT • Xray").foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                        OrbitSettings(store: store, metrics: metrics, vpn: vpn)
                     }
                     HStack(spacing: 2) {
                         nav(0, "house", "Главная")
