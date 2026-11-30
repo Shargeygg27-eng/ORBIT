@@ -43,6 +43,29 @@ import Foundation
         do { try secure.validate(); fatalError("accepted local DNS") } catch {}
         secure.customDoH = "https://example.org/dns-query"
         _ = try secure.config(source, port: 1080)
+        var fake = OrbitNetworkSettings()
+        fake.dnsMode = .fake
+        do { try fake.validate(); fatalError("accepted FakeDNS without sniffing") } catch {}
+        fake.sniffing = true
+        fake.rules = [.init(kind: .geosite, value: "category-ads-all", target: .block)]
+        let f = try fake.config(source, port: 1080)
+        precondition((f["fakedns"] as! [[String: Any]]).count == 2)
+        let fDNS = f["dns"] as! [String: Any]
+        precondition((fDNS["servers"] as! [[String: Any]])[0]["address"] as? String == "fakedns")
+        precondition((fDNS["servers"] as! [[String: Any]])[1]["address"] as? String == "https://1.1.1.1/dns-query")
+        let fRoutes = (f["routing"] as! [String: Any])["rules"] as! [[String: Any]]
+        precondition(fRoutes[2]["outboundTag"] as? String == "orbit-block")
+        precondition(fRoutes[3]["domain"] as? [String] == ["geosite:category-ads-all"])
+        fake.rules.append(.init(kind: .port, value: "443", target: .direct))
+        do { try fake.validate(); fatalError("accepted FakeDNS with DIRECT") } catch {}
+        fake.rules = [.init(kind: .geoip, value: "RU")]
+        do { try fake.validate(); fatalError("accepted FakeDNS with GeoIP") } catch {}
+        fake.dnsMode = .doh
+        let geo = try fake.config(source, port: 1080)
+        let geoRoutes = (geo["routing"] as! [String: Any])["rules"] as! [[String: Any]]
+        precondition(geoRoutes[2]["ip"] as? [String] == ["geoip:ru"])
+        fake.rules = [.init(kind: .geosite, value: "ext:evil.dat:foo")]
+        do { try fake.validate(); fatalError("accepted external geo path") } catch {}
         print("Orbit network settings checks passed")
     }
 }

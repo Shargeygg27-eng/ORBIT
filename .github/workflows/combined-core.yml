@@ -123,6 +123,28 @@ jobs:
       - name: Install HEV framework
         run: |
           ditto "$RUNNER_TEMP/hev-ios-bundle/HevSocks5Tunnel.xcframework" orbit-app/Frameworks/HevSocks5Tunnel.xcframework
+      - name: Cache pinned geographic databases
+        id: geo-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/orbit-geo
+          key: orbit-geo-v2fly-ip-202611080027-site-20261129021924
+      - name: Download and verify geographic databases
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/orbit-geo"
+          mkdir -p "$ROOT"
+          if [ ! -f "$ROOT/geoip.dat" ]; then
+            curl -fsSL --retry 3 https://github.com/v2fly/geoip/releases/download/202611080027/geoip.dat -o "$ROOT/geoip.dat"
+          fi
+          if [ ! -f "$ROOT/geosite.dat" ]; then
+            curl -fsSL --retry 3 https://github.com/v2fly/domain-list-community/releases/download/20261129021924/dlc.dat -o "$ROOT/geosite.dat"
+          fi
+          cd "$ROOT"
+          echo "eedb24b3b9fcba27e06b92c0428dab90d9496083091ae4cf39e11387fd99d0e2  geoip.dat" | shasum -a 256 -c -
+          echo "b48730b86bba8e04b62a89f9a91cc31f58224d6e9f54c0f957fb726b6c0d9a43  geosite.dat" | shasum -a 256 -c -
+      - name: Prepare GeoIP and GeoSite catalog
+        run: python3 orbit-app/CoreBuild/geo_catalog.py "$RUNNER_TEMP/orbit-geo"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Test profile parsing and network settings
@@ -156,6 +178,10 @@ jobs:
           test -d "$APP"
           mkdir -p Payload
           ditto "$APP" "Payload/ORBIT.app"
+          for DEST in "Payload/ORBIT.app" "Payload/ORBIT.app/PlugIns/OrbitTunnel.appex"; do
+            test -d "$DEST"
+            cp "$RUNNER_TEMP/orbit-geo/"{geoip.dat,geosite.dat,orbit-geo-catalog.json} "$DEST/"
+          done
           ditto "$RUNNER_TEMP/hev-ios-bundle/licenses" "Payload/ORBIT.app/HEV-Licenses"
           /usr/bin/zip -qry ORBIT-xray-test.ipa Payload
           unzip -l ORBIT-xray-test.ipa | head -40

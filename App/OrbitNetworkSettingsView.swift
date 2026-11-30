@@ -4,19 +4,20 @@ struct OrbitNetworkSettingsView: View {
     @State private var draft = OrbitNetworkSettings.load()
     @State private var message = ""
     @State private var confirmDirect = false
+    private let catalog = OrbitGeoCatalog.load()
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             Form {
                 Section("DNS через VPN") {
-                    Picker("Режим", selection: Binding(get: { draft.effectiveDNSMode }, set: { draft.dnsMode = $0 })) {
+                    Picker("Режим", selection: Binding(get: { draft.effectiveDNSMode }, set: { draft.dnsMode = $0; if $0 == .fake { draft.sniffing = true; draft.domainStrategy = .asIs } })) {
                         ForEach(OrbitNetworkSettings.DNSMode.allCases) { Text($0.title).tag($0) }
                     }
                     Picker("DNS", selection: $draft.dns) {
                         ForEach(OrbitNetworkSettings.DNS.allCases) { Text($0.title).tag($0) }
                     }
                     if draft.dns == .custom {
-                        if draft.effectiveDNSMode == .doh {
+                        if draft.effectiveDNSMode != .plain {
                             TextField("https://…/dns-query", text: Binding(get: { draft.customDoH ?? "" }, set: { draft.customDoH = $0 }))
                                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         } else {
@@ -24,7 +25,7 @@ struct OrbitNetworkSettingsView: View {
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                         }
                     }
-                    Text(draft.effectiveDNSMode == .doh ? "A/AAAA-запросы через HTTPS и прокси, без отката на обычный DNS. Для других типов записей возвращается пустой ответ. Требует испытания на устройстве." : "Обычный DNS через прокси.").font(.caption).foregroundStyle(.secondary)
+                    Text(draft.effectiveDNSMode == .fake ? "Виртуальные IPv4/IPv6 с обратным преобразованием в домены; внутренние запросы используют DoH. Требует Sniffing и AsIs. Несовместимо с DIRECT и IP/GeoIP-правилами в этой версии. После переподключения старые записи DNS могут временно не работать." : draft.effectiveDNSMode == .doh ? "A/AAAA-запросы через HTTPS и прокси, без отката на обычный DNS. Для других типов записей возвращается пустой ответ. Требует испытания на устройстве." : "Обычный DNS через прокси.").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Туннель") {
                     Stepper("MTU: \(draft.mtu)", value: $draft.mtu, in: 1280...1500, step: 10)
@@ -41,14 +42,41 @@ struct OrbitNetworkSettingsView: View {
                     Picker("Domain Strategy", selection: Binding(get: { draft.effectiveDomainStrategy }, set: { draft.domainStrategy = $0 })) {
                         ForEach(OrbitNetworkSettings.DomainStrategy.allCases) { Text($0.rawValue).tag($0) }
                     }
+                    if let catalog {
+                        Text("GeoIP: \(catalog.geoipVersion) • GeoSite: \(catalog.geositeVersion)").font(.caption)
+                        Text("Базы встроены в сборку. Обновление на устройстве пока недоступно.").font(.caption).foregroundStyle(.secondary)
+                        Button("Добавить блокировку рекламы (GeoSite)") {
+                            draft.sniffing = true
+                            draft.rules.insert(.init(kind: .geosite, value: "CATEGORY-ADS-ALL", target: .block), at: 0)
+                        }.disabled(!catalog.geosite.contains("CATEGORY-ADS-ALL") || draft.rules.count >= 100 || draft.rules.contains(where: { $0.kind == .geosite && $0.value.uppercased() == "CATEGORY-ADS-ALL" && $0.target == .block }))
+                    }
                     ForEach($draft.rules) { $rule in
                         VStack(alignment: .leading) {
                             Toggle("Правило", isOn: $rule.enabled)
                             Picker("Тип", selection: $rule.kind) {
                                 ForEach(OrbitNetworkSettings.Kind.allCases) { Text($0.rawValue.uppercased()).tag($0) }
                             }
-                            TextField("Домен, IP/CIDR или порт", text: $rule.value)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            if rule.kind == .geoip || rule.kind == .geosite {
+                                TextField("Код категории", text: $rule.value)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                let matches = (catalog?.codes(rule.kind) ?? []).filter { rule.value.isEmpty || $0.localizedCaseInsensitiveContains(rule.value) }
+                                if !matches.isEmpty {
+                                    Menu("Выбрать категорию") {
+                                        ForEach(Array(matches.prefix(30)), id: \.self) { code in
+                                            Button(code) { rule.value = code }
+                                        }
+                                    }
+                                }
+                                Text(catalog?.contains(rule) == true ? "Категория найдена" : "Введите существующий код из базы").font(.caption)
+                            } else if rule.kind == .network || rule.kind == .protocolType {
+                                Picker("Значение", selection: $rule.value) {
+                                    Text("Выберите").tag("")
+                                    ForEach(rule.kind == .network ? ["tcp", "udp", "tcp,udp"] : ["http", "tls", "quic"], id: \.self) { Text($0).tag($0) }
+                                }
+                            } else {
+                                TextField("Домен, IP/CIDR или порт", text: $rule.value)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            }
                             Picker("Действие", selection: $rule.target) {
                                 ForEach(OrbitNetworkSettings.Target.allCases) { Text($0.rawValue.uppercased()).tag($0) }
                             }
@@ -77,6 +105,7 @@ struct OrbitNetworkSettingsView: View {
         }.preferredColorScheme(.dark)
     }
     private func save() {
+        guard draft.rules.filter({ $0.enabled && ($0.kind == .geoip || $0.kind == .geosite) }).allSatisfy({ catalog?.contains($0) == true }) else { message = "GeoIP/GeoSite: неизвестная категория или база недоступна."; return }
         do { UserDefaults.standard.set(try draft.encoded(), forKey: OrbitNetworkSettings.storageKey); message = "Сохранено. Переподключите VPN." }
         catch { message = error.localizedDescription }
     }

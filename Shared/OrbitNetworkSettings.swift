@@ -22,9 +22,9 @@ struct OrbitNetworkSettings: Codable, Equatable {
         }
     }
     enum DNSMode: String, Codable, CaseIterable, Identifiable {
-        case plain, doh
+        case plain, doh, fake
         var id: String { rawValue }
-        var title: String { self == .plain ? "Обычный DNS через VPN" : "DNS over HTTPS через VPN" }
+        var title: String { switch self { case .plain: return "Обычный DNS через VPN"; case .doh: return "DNS over HTTPS через VPN"; case .fake: return "FakeDNS + DoH (экспериментально)" } }
     }
     enum DomainStrategy: String, Codable, CaseIterable, Identifiable {
         case asIs = "AsIs", ipIfNonMatch = "IPIfNonMatch", ipOnDemand = "IPOnDemand"
@@ -35,7 +35,7 @@ struct OrbitNetworkSettings: Codable, Equatable {
         var id: String { rawValue }
     }
     enum Kind: String, Codable, CaseIterable, Identifiable {
-        case domain, ip, port
+        case domain, ip, port, fullDomain, geoip, geosite, network, protocolType
         var id: String { rawValue }
     }
     struct Rule: Codable, Identifiable, Equatable {
@@ -84,7 +84,7 @@ struct OrbitNetworkSettings: Codable, Equatable {
         }
     }
     func tunnelDNSServers() throws -> [String] {
-        if effectiveDNSMode == .doh { _ = try dohEndpoint(); return [Self.virtualDNS] }
+        if effectiveDNSMode != .plain { _ = try dohEndpoint(); return [Self.virtualDNS] }
         return try dnsServers()
     }
     var mtu = 1400
@@ -110,11 +110,14 @@ struct OrbitNetworkSettings: Codable, Equatable {
     func validate() throws {
         guard (1280...1500).contains(mtu), rules.count <= 100 else { throw Invalid.settings }
         _ = try tunnelDNSServers()
+        if effectiveDNSMode == .fake {
+            guard sniffing, effectiveDomainStrategy == .asIs, !rules.contains(where: { $0.enabled && ($0.target == .direct || $0.kind == .ip || $0.kind == .geoip) }) else { throw Invalid.settings }
+        }
         for rule in rules where rule.enabled {
             let value = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty, value.utf8.count <= 253 else { throw Invalid.settings }
             switch rule.kind {
-            case .domain:
+            case .domain, .fullDomain:
                 guard sniffing, value.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({
                     !$0.isEmpty && $0.count <= 63 && !$0.hasPrefix("-") && !$0.hasSuffix("-") &&
                     $0.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 }
@@ -125,6 +128,13 @@ struct OrbitNetworkSettings: Codable, Equatable {
                 if parts.count == 2 {
                     guard let n = Int(parts[1]), (0...(family == AF_INET ? 32 : 128)).contains(n) else { throw Invalid.settings }
                 }
+            case .geoip, .geosite:
+                guard (rule.kind != .geosite || sniffing), value.utf8.count <= 64,
+                      value.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }) else { throw Invalid.settings }
+            case .network:
+                guard ["tcp", "udp", "tcp,udp"].contains(value.lowercased()) else { throw Invalid.settings }
+            case .protocolType:
+                guard sniffing, ["http", "tls", "quic"].contains(value.lowercased()) else { throw Invalid.settings }
             case .port:
                 let parts = value.split(separator: "-", omittingEmptySubsequences: false)
                 guard (1...2).contains(parts.count), let low = Int(parts[0]), (1...65535).contains(low) else { throw Invalid.settings }
@@ -156,21 +166,33 @@ struct OrbitNetworkSettings: Codable, Equatable {
         let effectiveOutbounds = try effectiveTransport.apply(original)
         proxy = effectiveOutbounds[0]
         var inbound: [String: Any] = ["tag": "orbit-socks-in", "listen": "127.0.0.1", "port": port, "protocol": "socks", "settings": ["auth": "noauth", "udp": true, "userLevel": 0]]
-        if sniffing { inbound["sniffing"] = ["enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true] }
+        if sniffing {
+            let overrides = effectiveDNSMode == .fake ? ["fakedns", "http", "tls", "quic"] : ["http", "tls", "quic"]
+            inbound["sniffing"] = ["enabled": true, "destOverride": overrides, "routeOnly": true]
+        }
         var routeRules: [[String: Any]] = []
         // The resolver and all captured classic DNS traffic take precedence over user DIRECT rules.
         // Generated DoH requests must never be matched by user rules or recursively hijacked.
-        if effectiveDNSMode == .doh {
+        if effectiveDNSMode != .plain {
             routeRules.append(["type": "field", "inboundTag": ["orbit-resolver"], "outboundTag": "orbit-proxy"])
             routeRules.append(["type": "field", "inboundTag": ["orbit-socks-in"], "port": "53", "network": "tcp,udp", "outboundTag": "orbit-dns"])
         } else {
             routeRules.append(["type": "field", "inboundTag": ["orbit-socks-in"], "port": "53", "network": "tcp,udp", "outboundTag": "orbit-proxy"])
+        }
+        if effectiveDNSMode == .fake {
+            // With AsIs, this matches unmapped synthetic IPs, not recovered domains.
+            routeRules.append(["type": "field", "ip": ["198.19.0.0/16", "fdfe:dcba:9876::/48"], "outboundTag": "orbit-block"])
         }
         for rule in rules where rule.enabled {
             let value = rule.value.trimmingCharacters(in: .whitespacesAndNewlines)
             var entry: [String: Any] = ["type": "field", "outboundTag": "orbit-" + rule.target.rawValue]
             switch rule.kind {
             case .domain: entry["domain"] = ["domain:" + value.lowercased()]
+            case .fullDomain: entry["domain"] = ["full:" + value.lowercased()]
+            case .geoip: entry["ip"] = ["geoip:" + value.lowercased()]
+            case .geosite: entry["domain"] = ["geosite:" + value.lowercased()]
+            case .network: entry["network"] = value.lowercased()
+            case .protocolType: entry["protocol"] = [value.lowercased()]
             case .ip: entry["ip"] = [value]
             case .port: entry["port"] = value
             }
@@ -182,14 +204,23 @@ struct OrbitNetworkSettings: Codable, Equatable {
             "routing": ["domainStrategy": effectiveDomainStrategy.rawValue, "rules": routeRules],
             "log": ["loglevel": effectiveQuietLogs ? "none" : "warning", "access": "none"]
         ]
-        if effectiveDNSMode == .doh {
+        if effectiveDNSMode != .plain {
             out.append(["tag": "orbit-dns", "protocol": "dns", "settings": ["rules": [
                 ["action": "hijack", "qType": "1,28"],
                 ["action": "return", "rCode": 0]
             ]]])
-            root["dns"] = ["tag": "orbit-resolver", "servers": [
-                ["address": try dohEndpoint(), "tag": "orbit-resolver", "timeoutMs": 5000]
-            ], "disableFallback": true, "queryStrategy": "UseIP", "useSystemHosts": false]
+            let realResolver: [String: Any] = ["address": try dohEndpoint(), "tag": "orbit-resolver", "timeoutMs": 5000]
+            var resolvers: [[String: Any]] = [realResolver]
+            if effectiveDNSMode == .fake {
+                // Keep pool disjoint from the tunnel /24 and virtual DNS address.
+                resolvers.insert(["address": "fakedns"], at: 0)
+                root["fakedns"] = [
+                    ["ipPool": "198.19.0.0/16", "poolSize": 4096],
+                    ["ipPool": "fdfe:dcba:9876::/48", "poolSize": 4096]
+                ]
+            }
+            root["dns"] = ["tag": "orbit-resolver", "servers": resolvers,
+                "disableFallback": effectiveDNSMode != .fake, "queryStrategy": "UseIP", "useSystemHosts": false]
         }
         root["outbounds"] = out
         return root
