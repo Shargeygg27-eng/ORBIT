@@ -34,58 +34,61 @@ struct ConfigEditorView: View {
                     Label("Подключение", systemImage: "network").font(.headline)
                     Picker("Протокол", selection: $proto) {
                         ForEach(SettingsDraft.protocols, id: \.self) { Text($0).tag($0) }
-                    }.tint(.white)
+                    }
                     Divider()
                     Picker("Локация", selection: $location) {
                         if !catalog.contains(where: { String($0.id) == location && $0.is_active }) { Text("Текущая: \(location)").tag(location) }
                         ForEach(catalog.filter { $0.is_active }) { item in Text(item.displayName).tag(String(item.id)) }
-                    }.tint(.white)
+                    }
                     if catalogError { Text("Каталог недоступен. Попробуйте обновить.").font(.caption) }
-                    Button("Обновить локации") { Task { await loadLocations() } }.disabled(busy)
+                    Button { Task { await loadLocations() } } label: { Label("Обновить локации", systemImage: "arrow.clockwise").frame(maxWidth: .infinity, alignment: .leading).padding(10).orbitGlass() }.buttonStyle(OrbitConnectTap()).disabled(busy)
                     Divider()
                     Picker("Транспорт", selection: $transport) {
                         Text("Исходный").tag("default"); Text("XHTTP").tag("xhttp"); Text("gRPC").tag("grpc")
-                    }.pickerStyle(.segmented)
-                    Divider()
+                    }.pickerStyle(.menu)
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading).orbitGlass()
+                VStack(alignment: .leading, spacing: 10) {
                     Label("Дополнительные параметры", systemImage: "slider.horizontal.3").font(.headline)
-                    Toggle("Изменить DNS на собственный DoH", isOn: $customDNS).tint(.gray)
+                    Toggle("Изменить DNS на собственный DoH", isOn: $customDNS)
                     if customDNS {
                         TextField("https://…/dns-query", text: $dnsURL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     }
-                    if transport == "grpc" { Toggle("gRPC Multi Mode", isOn: $multiMode).tint(.gray) }
-                    if proto == "hysteria2" { Toggle("Salamander", isOn: $salamander).tint(.gray) }
+                    if transport == "grpc" { Toggle("gRPC Multi Mode", isOn: $multiMode) }
+                    if proto == "hysteria2" { Toggle("Salamander", isOn: $salamander) }
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading).orbitGlass()
+                VStack(alignment: .leading, spacing: 10) {
                     if ["vless","trojan","trojan-2901","vless-2410"].contains(proto) {
                         Divider()
                         Label("Защита и маршрутизация", systemImage: "shield").font(.headline)
                         ForEach(AdvancedFlag.allCases.filter { advanced[$0] != nil }) { flag in
-                            Toggle(flag.title, isOn: Binding(get: { advanced[flag] ?? false }, set: { advanced[flag] = $0 })).tint(.gray)
+                            Toggle(flag.title, isOn: Binding(get: { advanced[flag] ?? false }, set: { advanced[flag] = $0 }))
                         }
                     }
-                    Button { prepareVisual() } label: { Label("Проверить изменения", systemImage: "checkmark.circle").frame(maxWidth: .infinity).padding(12).orbitGlass() }.buttonStyle(.plain).disabled(busy)
+                    Button { prepareVisual() } label: { Label("Проверить изменения", systemImage: "checkmark.circle").frame(maxWidth: .infinity).padding(12).orbitGlass() }.buttonStyle(OrbitConnectTap()).disabled(busy)
                 }.padding(18).orbitGlass()
             }
             VStack(alignment: .leading, spacing: 14) {
                 Label("Расширенные настройки", systemImage: "slider.horizontal.3").font(.headline)
                 Text("Вставьте полный набор настроек API. Неотправленные поля могут быть сброшены сервером.").font(.footnote)
-                TextEditor(text: $json).font(.system(.body, design: .monospaced)).frame(minHeight: 180).scrollContentBackground(.hidden).padding(8).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14)).autocorrectionDisabled().textInputAutocapitalization(.never)
+                TextEditor(text: $json).font(.system(.body, design: .monospaced)).frame(minHeight: 180).scrollContentBackground(.hidden).padding(8).orbitGlass().autocorrectionDisabled().textInputAutocapitalization(.never)
                 Button("Загрузить настройки в визуальный редактор") {
                     do {
                         let d = try SettingsDraft(configID: config.id, completeJSON: Data(json.utf8))
                         advanced = Dictionary(uniqueKeysWithValues: AdvancedFlag.allCases.compactMap { flag in d.advancedValue(flag).map { (flag, $0) } }); draft = d; location = String(d.location); proto = d.protocolName; transport = d.transport; customDNS = false; dnsURL = d.customDNSURL; multiMode = d.grpcMultiMode; salamander = d.salamander; message = ""
                     } catch { message = "Нужен полный корректный JSON настроек" }
-                }.buttonStyle(.bordered).tint(.white).disabled(busy || json.isEmpty)
+                }.buttonStyle(OrbitConnectTap()).disabled(busy || json.isEmpty)
                 Button("Проверить и применить JSON") {
                     do {
                         reviewed = try SettingsDraft(configID: config.id, completeJSON: Data(json.utf8)).reviewedPayload()
                         confirm = true
                     } catch { message = "Некорректные настройки" }
-                }.buttonStyle(.bordered).tint(.white).disabled(busy || json.isEmpty)
+                }.buttonStyle(OrbitConnectTap()).disabled(busy || json.isEmpty)
             }.padding(18).orbitGlass()
             if busy { ProgressView() }
             if !message.isEmpty { Text(message) }
             if onConnection != nil { Button("Синхронизировать с ORBIT") { Task { await syncConnection() } }.disabled(busy) }
             if let connection { ShareLink(item: connection) { Text("Экспорт новой ссылки подключения") } }
-        }.padding(20) } }.preferredColorScheme(.dark).navigationTitle(config.title ?? "Конфигурация")
+        }.padding(20) } }.preferredColorScheme(.dark).orbitConnectPage(config.title ?? "Конфигурация")
         .task { await loadLocations(); await loadAutomatic() }
         .alert("Изменить конфигурацию на сервере?", isPresented: $confirm) {
             Button("Отмена", role: .cancel) { reviewed = nil }

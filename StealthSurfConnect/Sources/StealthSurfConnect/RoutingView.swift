@@ -49,7 +49,7 @@ struct RoutingView: View {
  Button("Применить") { confirm = true }.padding(14).orbitGlass()
  }
  if busy { ProgressView() }; Text(message).font(.footnote)
- }.padding(20).disabled(busy) } }.preferredColorScheme(.dark).navigationTitle("Маршрутизация")
+ }.padding(20).disabled(busy) } }.preferredColorScheme(.dark).orbitConnectPage("Маршрутизация")
  .task { await load() }
  .confirmationDialog("Удалить правило из черновика?", isPresented: $confirmDelete) { Button("Удалить", role: .destructive) { if let i = deletion { change { try $0.removeRule(at: i) } }; deletion = nil }; Button("Отмена", role: .cancel) { deletion = nil } }
  .alert("Сохранить правила Xray?", isPresented: $confirm) { Button("Отмена", role: .cancel) {}; Button("Применить", role: .destructive) { Task { await save() } } } message: { Text("Соединение может прерваться. Проверьте конфигурацию после изменения.") }

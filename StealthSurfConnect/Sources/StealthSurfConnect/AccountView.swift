@@ -16,9 +16,9 @@ struct AccountView: View {
    Picker("Период", selection: $days) { Text("7 дней").tag(7); Text("30 дней").tag(30) }.pickerStyle(.segmented).disabled(busy)
    if let traffic { VStack(alignment: .leading) { Text("Трафик за \(days) дней"); Text("\(traffic.total_bytes) Б").font(.title2.monospacedDigit()); if !traffic.complete { Text("Данные неполные").foregroundStyle(.secondary) }; if let start = traffic.accounted_from { Text("Учёт с \(Date(timeIntervalSince1970: Double(start)).formatted())").font(.caption) } }.frame(maxWidth: .infinity, alignment: .leading).padding(18).orbitGlass() }
    if hasError { Text("Часть данных недоступна. Попробуйте обновить.").foregroundStyle(.secondary) }
-   Button { Task { await load() } } label: { Label("Обновить", systemImage: "arrow.clockwise").padding(14).orbitGlass() }.buttonStyle(.plain).disabled(busy)
+   Button { Task { await load() } } label: { Label("Обновить", systemImage: "arrow.clockwise").padding(14).orbitGlass() }.buttonStyle(OrbitConnectTap()).disabled(busy)
    if busy { ProgressView() }
-  }.padding(20) } }.preferredColorScheme(.dark).task(id: days) { await load() }
+  }.padding(20) } }.preferredColorScheme(.dark).orbitConnectPage("Баланс и трафик").task(id: days) { await load() }
  }
  @MainActor private func load() async {
   guard !busy else { return }; busy = true; defer { busy = false }
