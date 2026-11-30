@@ -98,6 +98,8 @@ struct Dashboard: View {
     private var dashboardSample: OrbitDashboardTelemetry? {
         guard [.connected, .reasserting].contains(vpn.status), let sample = vpn.dashboardTelemetry,
               (0...Double(max(20, pollSeconds * 3))).contains(Date().timeIntervalSince(sample.sampledAt)) else { return nil }
+        if let info = vpn.tunnelStatus, OrbitSpectrePolicy.fresh(info.sampledAt), let session = info.sessionIdentity,
+           (sample.session != session || sample.profileID != info.activeProfileID) { return nil }
         return sample
     }
     private var homeTunnelMemory: String {
@@ -270,6 +272,7 @@ struct Dashboard: View {
         .scrollIndicators(.hidden)
         .task { try? await vpn.load(); handleShortcut() }
         .task(id: connected) {
+            metrics.invalidateMeasurements()
             if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
             else { metrics.clearExit() }
         }
@@ -305,7 +308,14 @@ struct Dashboard: View {
             if vpn.status == .connected, let info = vpn.tunnelStatus { try? store.recordNetworkObservation(info) }
         }
         .onChange(of: vpn.tunnelStatus?.activeProfileID) { _, _ in
+            metrics.invalidateMeasurements()
             if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
+        }
+        .onChange(of: vpn.tunnelStatus?.recoveryCount) { old, new in
+            if let old, let new, old != new {
+                metrics.invalidateMeasurements(); metrics.clearExit()
+                if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
+            }
         }
         .onChange(of: vpn.errorMessage) { _, value in if !value.isEmpty { showVPNError = true } }
         .alert("Подключение", isPresented: $showVPNError) { Button("ОК", role: .cancel) {} } message: { Text(vpn.errorMessage) }

@@ -3,7 +3,12 @@ import pathlib, plistlib, zipfile, sys, hashlib, re
 p=pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(p) as z:
     assert z.testzip() is None
-    names=set(z.namelist())
+    entries=z.namelist()
+    names=set(entries)
+    assert len(entries)==len(names), "Duplicate ZIP entries"
+    for name in entries:
+        path=pathlib.PurePosixPath(name)
+        assert not path.is_absolute() and ".." not in path.parts and "\\" not in name, name
     app="Payload/ORBIT.app/"
     ext=app+"PlugIns/OrbitTunnel.appex/"
     for name in [app+"ORBIT",app+"Info.plist",ext+"OrbitTunnel",ext+"Info.plist",app+"OrbitEarthDay.jpg",app+"OrbitEarthNight.jpg"]:
@@ -13,7 +18,10 @@ with zipfile.ZipFile(p) as z:
             assert root+file in names,root+file
     a=plistlib.loads(z.read(app+"Info.plist"))
     e=plistlib.loads(z.read(ext+"Info.plist"))
-    assert e["CFBundleIdentifier"].startswith(a["CFBundleIdentifier"]+".")
+    assert a["CFBundleIdentifier"] == "com.orbitvpn.client"
+    assert e["CFBundleIdentifier"] == a["CFBundleIdentifier"]+".tunnel"
+    assert a["CFBundleExecutable"] == "ORBIT" and e["CFBundleExecutable"] == "OrbitTunnel"
+    assert e["NSExtension"]["NSExtensionPrincipalClass"].endswith(".PacketTunnelProvider")
     assert e["NSExtension"]["NSExtensionPointIdentifier"]=="com.apple.networkextension.packet-tunnel"
     assert a["MinimumOSVersion"].startswith("17.")
     assert a.get("NSFaceIDUsageDescription")
@@ -32,7 +40,17 @@ with zipfile.ZipFile(p) as z:
     print("Source revision:", a.get("OrbitSourceRevision"))
     import json
     integrity = json.loads(z.read(app+"orbit-resource-integrity.json"))
-    for name, digest in integrity.items(): assert hashlib.sha256(z.read(app+name)).hexdigest()==digest, name
+    required={"OrbitEarthDay.jpg","OrbitEarthNight.jpg","geoip.dat","geosite.dat","orbit-geo-catalog.json"}
+    if app+"OrbitCloudAlpha.png" in names: required.add("OrbitCloudAlpha.png")
+    assert set(integrity)==required, "Incomplete or unexpected resource manifest"
+    for name, digest in integrity.items():
+        assert hashlib.sha256(z.read(app+name)).hexdigest()==digest, name
+    for name in ["geoip.dat","geosite.dat","orbit-geo-catalog.json"]:
+        assert hashlib.sha256(z.read(ext+name)).hexdigest()==integrity[name], name
+    for name in ["geoip.dat","geosite.dat"]:
+        assert z.getinfo(app+name).file_size > 0
+    assert app+"embedded.mobileprovision" not in names and ext+"embedded.mobileprovision" not in names, "Unexpected provisioning profile"
+    print("Resource manifest coverage and app/extension geodata parity verified.")
     print("Cloud layer:", app+"OrbitCloudAlpha.png" in names)
     print("IPA layout, metadata and ZIP integrity verified.")
 print("SHA256:",hashlib.sha256(p.read_bytes()).hexdigest())

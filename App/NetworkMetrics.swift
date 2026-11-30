@@ -10,6 +10,8 @@ import Combine
     @Published private(set) var exitReachable: Bool?
     private var exitGeneration = UUID()
     private var exitTask: Task<Void, Never>?
+    private var measurementGeneration = UUID()
+    private var measurementSession: URLSession?
     @Published var latency = "—"
     @Published var speed = "—"
     @Published var busy = false
@@ -17,6 +19,13 @@ import Combine
     @Published var measuredAt: Date?
     @Published var httpVariation = "—"
     @Published var httpSuccess = "—"
+    func invalidateMeasurements() {
+        measurementGeneration = UUID()
+        measurementSession?.invalidateAndCancel()
+        measurementSession = nil
+        busy = false; measuredAt = nil; latency = "—"; speed = "—"
+        httpVariation = "—"; httpSuccess = "—"; message = ""
+    }
     func clearExit() {
         exitGeneration = UUID()
         exitTask?.cancel(); exitTask = nil
@@ -34,7 +43,7 @@ import Combine
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 6; config.timeoutIntervalForResource = 10
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
-            let session = URLSession(configuration: config)
+            let session = URLSession(configuration: config, delegate: OrbitMetricsNoRedirect(), delegateQueue: nil)
             defer { session.invalidateAndCancel() }
             for endpoint in ["https://api64.ipify.org?format=json", "https://api.ipify.org?format=json", "https://api6.ipify.org?format=json"] {
                 guard self.exitGeneration == generation, whileConnected(), !Task.isCancelled else { return }
@@ -57,41 +66,53 @@ import Combine
         }
     }
     func measure(whileConnected: @escaping () -> Bool) async {
-        guard !busy, whileConnected() else { return }; busy = true; defer { busy = false }
+        guard !busy, whileConnected() else { return }
+        let token = UUID(); measurementGeneration = token; busy = true
+        defer { if measurementGeneration == token { busy = false } }
+        func valid() -> Bool { measurementGeneration == token && whileConnected() && !Task.isCancelled }
         measuredAt = nil; httpVariation = "—"; httpSuccess = "—"
         latency = "—"; speed = "—"; message = ""
         refreshExit(whileConnected: whileConnected)
         let config = URLSessionConfiguration.ephemeral; config.timeoutIntervalForResource = 20; config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        let session = URLSession(configuration: config); defer { session.finishTasksAndInvalidate() }
+        let session = URLSession(configuration: config, delegate: OrbitMetricsNoRedirect(), delegateQueue: nil)
+        measurementSession = session
+        defer { session.invalidateAndCancel(); if measurementSession === session { measurementSession = nil } }
         do {
             let start = Date(); let (data, response) = try await session.data(from: URL(string: "https://api64.ipify.org?format=json")!)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200, let obj = try JSONSerialization.jsonObject(with: data) as? [String: String], let address = obj["ip"] else { throw URLError(.badServerResponse) }
-            guard whileConnected(), !Task.isCancelled else { message = "Соединение изменилось"; return }
+            guard valid() else { return }
             guard OrbitExitGeo.addressBytes(address) != nil else { throw URLError(.badServerResponse) }
             latency = "\(Int(Date().timeIntervalSince(start) * 1000)) ms"
-        } catch { message = "IP / HTTP latency unavailable" }
+        } catch { guard valid() else { return }; message = "HTTP-задержка не подтверждена" }
         var samples: [Double] = []
         for _ in 0..<3 {
-            guard whileConnected(), !Task.isCancelled else { message = "Соединение изменилось"; return }
+            guard valid() else { return }
             let start = Date()
             do {
                 var request = URLRequest(url: URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!)
                 request.timeoutInterval = 5
                 let (_, response) = try await session.data(for: request)
-                guard whileConnected(), !Task.isCancelled else { message = "Соединение изменилось"; return }
+                guard valid() else { return }
                 if let http = response as? HTTPURLResponse, http.statusCode == 200 { samples.append(Date().timeIntervalSince(start) * 1000) }
             } catch {}
         }
-        guard whileConnected(), !Task.isCancelled else { message = "Соединение изменилось"; return }
+        guard valid() else { return }
         httpSuccess = "\(samples.count)/3"
         if samples.count > 1 { httpVariation = String(format: "%.0f ms", (samples.max() ?? 0) - (samples.min() ?? 0)) }
         do {
             let start = Date(); let (data, response) = try await session.data(from: URL(string: "https://speed.cloudflare.com/__down?bytes=5000000")!)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty else { throw URLError(.badServerResponse) }
-            guard whileConnected(), !Task.isCancelled else { message = "Соединение изменилось"; return }
+            guard valid() else { return }
             speed = String(format: "%.1f Mbps", Double(data.count) * 8 / max(Date().timeIntervalSince(start), 0.001) / 1_000_000)
-        } catch { message += " Download test unavailable" }
-        guard whileConnected(), !Task.isCancelled else { message = "Соединение изменилось"; return }
+        } catch { guard valid() else { return }; message += " Тест загрузки не подтверждён" }
+        guard valid() else { return }
         measuredAt = Date()
+    }
+}
+
+private final class OrbitMetricsNoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }

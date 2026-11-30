@@ -169,16 +169,17 @@ import Combine
                     guard let self, self.dashboardRequest == id, self.dashboardChecking else { return }
                     self.dashboardChecking = false
                     guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current) else { return }
-                    guard let data else { self.telemetryError = "Расширение вернуло пустой ответ"; return }
+                    guard let data else { self.dashboardTelemetry = nil; self.telemetryError = "Расширение вернуло пустой ответ"; return }
                     do { self.dashboardTelemetry = try JSONDecoder().decode(OrbitDashboardTelemetry.self, from: data); self.telemetryError = "" }
-                    catch { self.telemetryError = "Несовместимый формат телеметрии" }
+                    catch { self.dashboardTelemetry = nil; self.telemetryError = "Несовместимый формат телеметрии" }
                 }
             }
-        } catch { dashboardChecking = false; telemetryError = "Не удалось отправить запрос расширению" }
+        } catch { dashboardChecking = false; dashboardTelemetry = nil; telemetryError = "Не удалось отправить запрос расширению" }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard let self, self.dashboardRequest == id, self.dashboardChecking else { return }
             self.dashboardChecking = false
+            self.dashboardTelemetry = nil
             self.telemetryError = "Расширение не ответило за 8 секунд"
         }
     }
