@@ -81,11 +81,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func startBridge(profile: String, network: OrbitNetworkSettings) throws {
         let port = try engine.start(profile: profile, settings: network)
-        let next = PacketBridgeFactory.make()
+        let next = PacketBridgeFactory.make(network.effectiveBridge)
         bridge = next
         let flow = packetFlow
         do {
-            try next.start(port: port) { [weak flow] packet in
+            try next.start(port: port, mtu: network.mtu) { [weak flow] packet in
                 guard let flow, let first = packet.first else { return false }
                 let version = first >> 4
                 guard version == 4 || version == 6 else { return false }

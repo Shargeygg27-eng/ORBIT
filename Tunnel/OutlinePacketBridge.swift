@@ -9,7 +9,7 @@ final class OutlinePacketBridge: PacketBridge {
     private var writer: OutlinePacketWriter?
     var isConnected: Bool { tunnel?.isConnected() == true }
 
-    func start(port: Int, output: @escaping (Data) -> Bool) throws {
+    func start(port: Int, mtu: Int, output: @escaping (Data) -> Bool) throws {
         guard tunnel == nil else { throw TunnelFailure.busy }
         guard let result = OutlineNewClient("endpoint: 127.0.0.1:\(port)"),
               result.error == nil, let client = result.client else {

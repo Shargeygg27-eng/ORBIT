@@ -52,6 +52,13 @@ struct OrbitNetworkSettings: Codable, Equatable {
     var customDoH: String? = nil
     var domainStrategy: DomainStrategy? = nil
     var quietLogs: Bool? = nil
+    enum Bridge: String, Codable, CaseIterable, Identifiable {
+        case outline, hev
+        var id: String { rawValue }
+        var title: String { self == .outline ? "Outline" : "HEV Socks5 Tunnel (экспериментальный)" }
+    }
+    var bridgeChoice: Bridge? = nil
+    var effectiveBridge: Bridge { bridgeChoice ?? .outline }
     var automaticRecovery: Bool? = nil
     var transportOptions: OrbitTransportOptions? = nil
     var effectiveTransport: OrbitTransportOptions { transportOptions ?? .init() }

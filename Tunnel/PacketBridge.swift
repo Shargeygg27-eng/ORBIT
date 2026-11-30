@@ -6,7 +6,7 @@ import Foundation
 protocol PacketBridge: AnyObject {
     var name: String { get }
     var isConnected: Bool { get }
-    func start(port: Int, output: @escaping (Data) -> Bool) throws
+    func start(port: Int, mtu: Int, output: @escaping (Data) -> Bool) throws
     func write(_ packet: Data) throws
     func stop()
 }
@@ -27,5 +27,10 @@ enum TunnelFailure: Int, LocalizedError {
 }
 
 enum PacketBridgeFactory {
-    static func make() -> PacketBridge { OutlinePacketBridge() }
+    static func make(_ choice: OrbitNetworkSettings.Bridge) -> PacketBridge {
+        switch choice {
+        case .outline: return OutlinePacketBridge()
+        case .hev: return HEVPacketBridge()
+        }
+    }
 }

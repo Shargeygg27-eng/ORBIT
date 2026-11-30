@@ -36,6 +36,8 @@ targets:
       - framework: Frameworks/OrbitCore.xcframework
         embed: false
       - sdk: libresolv.tbd
+      - framework: Frameworks/HevSocks5Tunnel.xcframework
+        embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbitvpn.client.tunnel

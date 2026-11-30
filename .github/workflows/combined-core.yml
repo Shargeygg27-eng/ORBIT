@@ -89,6 +89,40 @@ jobs:
         run: |
           mkdir -p orbit-app/Frameworks
           ditto "$RUNNER_TEMP/OrbitCore.xcframework" orbit-app/Frameworks/OrbitCore.xcframework
+      - name: Cache compiled HEV
+        id: hev-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/hev-ios-bundle
+          key: hev-ios-arm64-2.20.0-${{ steps.xcode.outputs.version }}-v1
+      - uses: actions/checkout@v4
+        if: steps.hev-cache.outputs.cache-hit != 'true'
+        with:
+          repository: heiher/hev-socks5-tunnel
+          ref: 2.20.0
+          submodules: recursive
+          path: hev
+      - name: Compile HEV iOS static framework
+        if: steps.hev-cache.outputs.cache-hit != 'true'
+        working-directory: hev
+        run: |
+          set -euo pipefail
+          make PP="xcrun --sdk iphoneos clang" CC="xcrun --sdk iphoneos clang" CFLAGS="-arch arm64 -miphoneos-version-min=17.0" LFLAGS="-arch arm64 -miphoneos-version-min=17.0" static
+          ROOT="$RUNNER_TEMP/hev-ios-bundle"
+          mkdir -p "$ROOT/include/HevSocks5Tunnel"
+          cp src/hev-main.h module.modulemap "$ROOT/include/HevSocks5Tunnel/"
+          libtool -static -o "$ROOT/libhev-socks5-tunnel.a" bin/libhev-socks5-tunnel.a third-part/lwip/bin/liblwip.a third-part/yaml/bin/libyaml.a third-part/hev-task-system/bin/libhev-task-system.a
+          xcodebuild -create-xcframework -library "$ROOT/libhev-socks5-tunnel.a" -headers "$ROOT/include" -output "$ROOT/HevSocks5Tunnel.xcframework"
+          mkdir -p "$ROOT/licenses"
+          cp LICENSE "$ROOT/licenses/HEV-LICENSE.txt"
+          for dep in lwip yaml hev-task-system; do
+            find "third-part/$dep" -maxdepth 2 -type f \( -iname 'license*' -o -iname 'copying*' \) | while read -r notice; do
+              cp "$notice" "$ROOT/licenses/$dep-$(basename "$notice").txt"
+            done
+          done
+      - name: Install HEV framework
+        run: |
+          ditto "$RUNNER_TEMP/hev-ios-bundle/HevSocks5Tunnel.xcframework" orbit-app/Frameworks/HevSocks5Tunnel.xcframework
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Test profile parsing and network settings
@@ -122,6 +156,7 @@ jobs:
           test -d "$APP"
           mkdir -p Payload
           ditto "$APP" "Payload/ORBIT.app"
+          ditto "$RUNNER_TEMP/hev-ios-bundle/licenses" "Payload/ORBIT.app/HEV-Licenses"
           /usr/bin/zip -qry ORBIT-xray-test.ipa Payload
           unzip -l ORBIT-xray-test.ipa | head -40
       - uses: actions/upload-artifact@v4
