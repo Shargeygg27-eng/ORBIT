@@ -36,6 +36,21 @@ struct Dashboard: View {
     @State private var globePowerInFlight = false
     @State private var fullExitAddress = ""
     @State private var showFullExitAddress = false
+    private struct HomeProbeKey: Equatable {
+        let id: UUID
+        let link: String
+        let network: String?
+        let transportRevision: String
+        let connected: Bool
+        let enabled: Bool
+    }
+    private struct HomeProbeReading {
+        let key: HomeProbeKey
+        let delay: Int?
+        let unsupported: Bool
+    }
+    @State private var homeProbeReading: HomeProbeReading?
+    @State private var homeProbePending: HomeProbeKey?
     @State private var mapEditing: OrbitServer?
     @State private var mapCountry = "auto"
     @AppStorage("orbit.studio.haptics") private var haptics = true
@@ -83,13 +98,67 @@ struct Dashboard: View {
         default: return globePowerInFlight ? "Подключение…" : "VPN выключен"
         }
     }
+    // Never use the next selected server as a substitute for the active tunnel profile.
+    private var homeProbeKey: HomeProbeKey? {
+        let id: UUID?
+        if connected { id = vpn.tunnelStatus?.activeProfileID }
+        else if offline { id = store.selected }
+        else { return nil }
+        guard let id, let profile = store.servers.first(where: { $0.id == id }) else { return nil }
+        return HomeProbeKey(id: id, link: profile.link, network: adaptive.networkKind,
+                            transportRevision: OrbitNetworkSettings.load().effectiveTransport.revision,
+                            connected: connected,
+                            enabled: tab == 0 && scenePhase == .active && !adaptive.busy && !globePowerInFlight && !introPresented)
+    }
+    private func recentDirectProbe(_ key: HomeProbeKey) -> OrbitProbeSample? {
+        guard let network = key.network,
+              let sample = store.servers.first(where: { $0.id == key.id && $0.link == key.link })?.latestTCPProbe,
+              sample.network == network, sample.transportRevision == key.transportRevision,
+              (0...900).contains(Date().timeIntervalSince(sample.date)) else { return nil }
+        return sample
+    }
+    @MainActor private func refreshHomeProbe(_ key: HomeProbeKey) async {
+        guard key.enabled, key.network != nil, homeProbeKey == key, !Task.isCancelled else { return }
+        if recentDirectProbe(key) != nil { return }
+        homeProbePending = key
+        defer { if homeProbePending == key { homeProbePending = nil } }
+        let endpoint = OrbitTCPProbe.endpoint(key.link)
+        let delay: Int?
+        if let endpoint { delay = await OrbitTCPProbe.measure(endpoint) } else { delay = nil }
+        guard homeProbeKey == key, !Task.isCancelled else { return }
+        homeProbeReading = HomeProbeReading(key: key, delay: delay, unsupported: endpoint == nil)
+        // Connected measurements use ordinary system routing and are never fed into direct ranking.
+        if !key.connected, offline {
+            try? store.recordProbe(id: key.id, testedLink: key.link, delay: delay, network: key.network,
+                                   transportRevision: key.transportRevision, method: "tcp", unsupported: endpoint == nil)
+        }
+    }
+    private var homeTCPValue: String {
+        guard let key = homeProbeKey else { return "—" }
+        if let sample = recentDirectProbe(key) {
+            if sample.unsupported == true { return "Недоступен" }
+            if let delay = sample.delay { return "\(delay) мс" }
+            return "Нет ответа"
+        }
+        if homeProbePending == key { return "Измерение…" }
+        if let reading = homeProbeReading, reading.key == key {
+            if reading.unsupported { return "Недоступен" }
+            if let delay = reading.delay { return "\(delay) мс" }
+            return "Нет ответа"
+        }
+        return "—"
+    }
+    private var homeTCPLabel: String {
+        guard connected, let key = homeProbeKey else { return "TCP-пинг" }
+        return recentDirectProbe(key) != nil ? "TCP · до VPN" : "TCP · при VPN"
+    }
     var body: some View {
         GeometryReader { geo in
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
-            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 274))
+            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 318))
             let introCenter = geo.size.height * 0.39
-            let statusHeight: CGFloat = 56
+            let statusHeight: CGFloat = 100
             let freeSpace = max(0, geo.size.height - (compact ? 3 : 6) - 54 - globeHeight - statusHeight - 10 - 136)
             let globeHomeCenter = CGFloat(54) + (compact ? 3 : 6) + freeSpace * 0.5 + globeHeight / 2
             let introShift = introCenter - globeHomeCenter
@@ -111,14 +180,9 @@ struct Dashboard: View {
                                 .offset(y: introHolding ? introShift : 0)
                                 .opacity(introHolding && !introRevealed ? 0 : 1)
                                 .zIndex(introPresented ? 2 : 0)
-                            VStack(spacing: 5) {
-                                Text(globeStatus)
-                                    .font(.system(size: 12, weight: .medium)).tracking(0.7)
-                                    .foregroundStyle(Color.white.opacity(connected ? 0.92 : 0.50))
-                                if connected { exitIPRow }
-                            }
-                            .frame(height: statusHeight).padding(.top, 10)
-                            .opacity(introHolding ? 0 : 1)
+                            connectionGlassCard
+                                .frame(height: statusHeight).padding(.top, 10)
+                                .opacity(introHolding ? 0 : 1)
                             Spacer(minLength: 0)
                         }
                         .frame(maxWidth: 600, maxHeight: .infinity)
@@ -203,6 +267,9 @@ struct Dashboard: View {
         .task(id: connected) {
             if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
             else { metrics.clearExit() }
+        }
+        .task(id: homeProbeKey) {
+            if let key = homeProbeKey { await refreshHomeProbe(key) }
         }
         .task {
             guard introPresented else { introFinished = true; return }
@@ -335,6 +402,41 @@ struct Dashboard: View {
             let plan = !active && failover && adaptive.networkKind != nil ? store.failoverPlan(mode: .init(rawValue: adaptiveMode) ?? .stability, network: adaptive.networkKind) : nil
             await vpn.toggle(link: store.link, plan: plan, profileID: store.selected)
         }
+    }
+    private var connectionGlassCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Circle().fill(Color.white.opacity(connected ? 0.90 : 0.24))
+                    .frame(width: 5, height: 5)
+                    .shadow(color: Color.white.opacity(connected ? 0.30 : 0), radius: 4)
+                Text(globeStatus)
+                    .font(.system(size: 11, weight: .medium)).tracking(0.6)
+                    .foregroundStyle(Color.white.opacity(connected ? 0.92 : 0.50))
+            }.frame(height: 27)
+            Divider().opacity(0.12).padding(.horizontal, 12)
+            if connected {
+                exitIPRow.frame(height: 33)
+            } else {
+                HStack {
+                    Text("IP").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("—").font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+                }.padding(.horizontal, 12).frame(height: 33)
+            }
+            Divider().opacity(0.12).padding(.horizontal, 12)
+            HStack(spacing: 6) {
+                Image(systemName: "waveform.path").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                Text(homeTCPLabel).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(homeTCPValue).font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color.white.opacity(homeTCPValue == "—" ? 0.45 : 0.94))
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }.padding(.horizontal, 12).frame(height: 32)
+                .accessibilityElement(children: .combine)
+        }
+        .padding(.vertical, 3)
+        .frame(maxWidth: 310)
+        .orbitGravityGlass(20)
     }
     private var exitIPPreview: String {
         if metrics.ipChecking && metrics.ip == "—" { return "Проверка…" }
