@@ -68,7 +68,7 @@ struct Dashboard: View {
                                 Text("Серверы").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
                                 Button { showImport = true } label: { Label("Добавить подписку", systemImage: "plus.circle").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 ForEach(store.servers) { server in
-                                    Button { store.selected = server.id; tab = 0 } label: {
+                                    Button { store.selected = server.id; tab = 0; Task { await vpn.switchServer(to: server.link) } } label: {
                                         HStack { Image(systemName: "server.rack"); Text(server.name); Spacer(); if store.selected == server.id { Image(systemName: "checkmark.circle.fill") } }.padding().orbitGlass()
                                     }
                                 }

@@ -5,6 +5,12 @@ import Combine
 @MainActor final class VPNController: ObservableObject {
     @Published var status: NEVPNStatus = .invalid
     @Published var errorMessage = ""
+    @Published var engineInfo: [String: String] = [:]
+    @Published var runtimeStats: [String: Any] = [:]
+    private var desiredLink: String?
+    private var retryTask: Task<Void, Never>?
+    private var retryCount = 0
+    private var manualOperation = false
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
     private func providerIdentifier() throws -> String {
@@ -26,15 +32,23 @@ import Combine
         status = manager?.connection.status ?? .invalid
         if let observer = observer { NotificationCenter.default.removeObserver(observer) }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: manager?.connection, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.status = self?.manager?.connection.status ?? .invalid }
+            Task { @MainActor in self?.statusChanged() }
         }
     }
     func toggle(link: String) async {
+        if [.connected, .connecting, .reasserting].contains(status) { desiredLink = nil; retryTask?.cancel(); manager?.connection.stopVPNTunnel(); return }
+        retryCount = 0
+        desiredLink = link
+        await connect(link: link)
+    }
+    private func connect(link: String) async {
+        guard !manualOperation else { return }
+        manualOperation = true; defer { manualOperation = false }
         errorMessage = ""
         do {
             if manager == nil { try await load() }
             guard let manager = manager else { return }
-            if [.connected, .connecting, .reasserting].contains(manager.connection.status) { manager.connection.stopVPNTunnel(); return }
+            if [.connected, .connecting, .reasserting, .disconnecting].contains(manager.connection.status) { return }
             guard OrbitSettings.supportedLink(link) else { errorMessage = "Добавьте поддерживаемую подписку"; return }
             let config = NETunnelProviderProtocol()
             config.providerBundleIdentifier = try providerIdentifier()
@@ -45,9 +59,60 @@ import Combine
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             guard let session = manager.connection as? NETunnelProviderSession else { throw NSError(domain: "ORBIT", code: 3) }
-            try session.startTunnel(options: ["serverLink": link as NSString, "engine": (UserDefaults.standard.string(forKey: "orbit.engine") ?? "auto") as NSString, "routing": (UserDefaults.standard.string(forKey: "orbit.routing") ?? "smart") as NSString, "fallback": NSNumber(value: UserDefaults.standard.object(forKey: "orbit.fallback") as? Bool ?? true)])
+            let defaults = UserDefaults.standard
+            var opts: [String: NSObject] = ["serverLink": link as NSString, "engine": (defaults.string(forKey: "orbit.engine") ?? "auto") as NSString, "routing": (defaults.string(forKey: "orbit.routing") ?? "smart") as NSString]
+            for (key, initial) in [("fallback", true), ("localNetwork", true), ("grpcMulti", false), ("startupProbe", false)] {
+                opts[key] = NSNumber(value: defaults.object(forKey: "orbit." + key) as? Bool ?? initial)
+            }
+            for (key, initial) in [("directDomains", ""), ("proxyDomains", ""), ("fingerprint", "profile")] {
+                opts[key] = (defaults.string(forKey: "orbit." + key) ?? initial) as NSString
+            }
+            if defaults.bool(forKey: "orbit.customEnabled") { opts["customJSON"] = try OrbitConfigVault.read() as NSString }
+            guard desiredLink == link, !Task.isCancelled else { return }
+            try session.startTunnel(options: opts)
             status = session.status
-        } catch { errorMessage = "Не удалось выполнить операцию VPN (\((error as NSError).code))" }
+        } catch { errorMessage = "Не удалось выполнить операцию VPN (\((error as NSError).code))"; desiredLink = nil }
+    }
+    private func statusChanged() {
+        let old = status
+        status = manager?.connection.status ?? .invalid
+        if status == .connected { retryCount = 0; retryTask?.cancel(); retryTask = nil; Task { await refreshRuntime() }; return }
+        guard status == .disconnected, [.connected, .connecting, .reasserting, .disconnecting].contains(old),
+              let link = desiredLink, !manualOperation, retryCount < 3,
+              UserDefaults.standard.bool(forKey: "orbit.autoReconnect") else { return }
+        retryCount += 1
+        let delay = UInt64(1 << retryCount) * 1_000_000_000
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled, let self, self.desiredLink == link, self.status == .disconnected else { return }
+            await self.connect(link: link)
+        }
+    }
+    func switchServer(to link: String) async {
+        guard [.connected, .connecting, .reasserting].contains(status) else { return }
+        desiredLink = nil; retryTask?.cancel()
+        manager?.connection.stopVPNTunnel()
+        for _ in 0..<40 {
+            if manager?.connection.status == .disconnected { break }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        guard manager?.connection.status == .disconnected, !Task.isCancelled else { errorMessage = "Не удалось переключить сервер"; return }
+        desiredLink = link; retryCount = 0
+        await connect(link: link)
+    }
+    private func request(_ command: String) async -> Data? {
+        guard status == .connected, let session = manager?.connection as? NETunnelProviderSession else { return nil }
+        return await withCheckedContinuation { continuation in
+            do { try session.sendProviderMessage(Data(command.utf8)) { response in continuation.resume(returning: response) } }
+            catch { continuation.resume(returning: nil) }
+        }
+    }
+    func refreshRuntime() async {
+        if let data = await request("orbit-state"), let result = try? JSONSerialization.jsonObject(with: data) as? [String: String] { engineInfo = result }
+        else { engineInfo = [:] }
+        if engineInfo["engine"] == "Ferrum", let data = await request("stats"), let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { runtimeStats = result }
+        else { runtimeStats = [:] }
     }
     var label: String {
         switch status { case .connected: return "CONNECTED"; case .connecting, .reasserting: return "CONNECTING"; case .disconnecting: return "DISCONNECTING"; default: return "OFFLINE" }

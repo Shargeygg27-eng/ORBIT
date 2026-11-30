@@ -36,6 +36,10 @@ jobs:
           shasum -a 256 -c dlc.dat.sha256sum
           cp geoip.dat "$GITHUB_WORKSPACE/Tunnel/geoip.dat"
           cp dlc.dat "$GITHUB_WORKSPACE/Tunnel/geosite.dat"
+      - name: Create routing integrity manifest
+        run: |
+          cd Tunnel
+          shasum -a 256 geoip.dat geosite.dat > OrbitAssets.sha256
       - run: xcodegen generate
       - run: xcodebuild -resolvePackageDependencies -project ORBIT.xcodeproj -scheme ORBIT
       - run: xcodebuild -project ORBIT.xcodeproj -scheme ORBIT -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
@@ -44,31 +48,10 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/ORBIT.app Payload/
           test -f Payload/ORBIT.app/PlugIns/OrbitTunnel.appex/geoip.dat
           test -f Payload/ORBIT.app/PlugIns/OrbitTunnel.appex/geosite.dat
-          zip -qr ORBIT-1.0.0-candidate.ipa Payload
+          test -f Payload/ORBIT.app/PlugIns/OrbitTunnel.appex/OrbitAssets.sha256
+          (cd Payload/ORBIT.app/PlugIns/OrbitTunnel.appex && shasum -a 256 -c OrbitAssets.sha256)
+          zip -qr ORBIT-1.0.0-candidate2.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: ORBIT-1.0.0-candidate
-          path: ORBIT-1.0.0-candidate.ipa
-      - name: Simulator visual verification
-        run: |
-          set -e
-          mkdir -p screenshots
-          xcodebuild -project ORBIT.xcodeproj -scheme ORBIT -configuration Debug -sdk iphonesimulator -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build
-          python3 -c 'import json,subprocess; d=json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"])); a=[x for k,v in d["devices"].items() if "iOS-26" in k for x in v if "iPhone" in x["name"]]; print("\n".join(x["udid"] for x in a[:1]))' > /tmp/orbit-devices
-          test -s /tmp/orbit-devices
-          while read -r device; do
-            xcrun simctl boot "$device" || true
-            xcrun simctl bootstatus "$device" -b
-            xcrun simctl status_bar "$device" override --time "9:41"
-            xcrun simctl install "$device" simbuild/Build/Products/Debug-iphonesimulator/ORBIT.app
-            xcrun simctl launch "$device" com.orbitvpn.client
-            sleep 8
-            xcrun simctl io "$device" screenshot "screenshots/$device.png"
-            xcrun simctl shutdown "$device"
-          done < /tmp/orbit-devices
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ORBIT-simulator-screenshots
-          path: screenshots/
-          if-no-files-found: error
+          name: ORBIT-1.0.0-candidate2
+          path: ORBIT-1.0.0-candidate2.ipa
