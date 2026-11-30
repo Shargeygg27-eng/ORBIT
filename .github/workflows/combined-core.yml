@@ -1,5 +1,5 @@
 name: ORBIT Evolution — Build 10
-# Evolution: integrated build 10 from github.sha; all existing framework and asset cache keys preserved.
+# Evolution: integrated build 10, retry with optional transport revision fix; cache keys preserved.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:

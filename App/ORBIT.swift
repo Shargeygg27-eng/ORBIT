@@ -40,7 +40,7 @@ struct Dashboard: View {
         let id: UUID
         let link: String
         let network: String?
-        let transportRevision: String
+        let transportRevision: String?
         let connected: Bool
         let enabled: Bool
     }
