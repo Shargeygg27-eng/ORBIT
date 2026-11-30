@@ -1,5 +1,5 @@
-name: ORBIT Evolution — Build 10
-# Evolution: integrated build 10, retry with optional transport revision fix; cache keys preserved.
+name: ORBIT Event Horizon — Build 11
+# Event Horizon: lightweight provider telemetry and projected Earth tap; existing cache keys preserved.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:

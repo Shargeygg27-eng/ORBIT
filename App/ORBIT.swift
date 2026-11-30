@@ -36,21 +36,11 @@ struct Dashboard: View {
     @State private var globePowerInFlight = false
     @State private var fullExitAddress = ""
     @State private var showFullExitAddress = false
-    private struct HomeProbeKey: Equatable {
-        let id: UUID
-        let link: String
-        let network: String?
-        let transportRevision: String?
-        let connected: Bool
-        let enabled: Bool
-    }
-    private struct HomeProbeReading {
-        let key: HomeProbeKey
-        let delay: Int?
-        let unsupported: Bool
-    }
-    @State private var homeProbeReading: HomeProbeReading?
-    @State private var homeProbePending: HomeProbeKey?
+    @State private var memoryHistory: [Double] = []
+    @State private var pingHistory: [Double] = []
+    @State private var lastTelemetry: OrbitDashboardTelemetry?
+    @State private var thermalConstrained = ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
+    @State private var trafficRate = 0.0
     @State private var mapEditing: OrbitServer?
     @State private var mapCountry = "auto"
     @AppStorage("orbit.studio.haptics") private var haptics = true
@@ -71,7 +61,7 @@ struct Dashboard: View {
     @AppStorage("orbit.studio.economy") private var economy = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var appearance: OrbitAppearance {
-        .init(theme: OrbitTheme(rawValue: themeName) ?? .gravity, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled, planetSize: planetSize, spinRate: spinRate, fps: frameRate, rebirthDuration: rebirthDuration, density: starDensity, panelOpacity: panelOpacity, outlineWidth: outlineWidth, accent: OrbitAccent(rawValue: accentName) ?? .red, economy: economy)
+        .init(theme: OrbitTheme(rawValue: themeName) ?? .gravity, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled, planetSize: planetSize, spinRate: spinRate, fps: frameRate, rebirthDuration: rebirthDuration, density: starDensity, panelOpacity: panelOpacity, outlineWidth: outlineWidth, accent: OrbitAccent(rawValue: accentName) ?? .red, economy: economy || thermalConstrained)
     }
     @AppStorage("orbit.studio.intro") private var introEnabled = true
     @State private var introFinished = false
@@ -97,19 +87,17 @@ struct Dashboard: View {
     @State private var showSecurity = false
     private var connected: Bool { vpn.status == .connected }
     private var homeStatusPolling: Bool {
-        [.connected, .reasserting].contains(vpn.status) &&
-        tab == 0 && scenePhase == .active && !introPresented && !expandedLocations &&
-        !showHistory && qrShare == nil && mapEditing == nil &&
-        !showIntelligence && !showStealthSurf && !showSubscriptions && !showStudio &&
-        !showEngine && !showTransport && !showAdaptive && !showSecurity && !showNetworkSettings && !showImport
+        [.connected, .reasserting].contains(vpn.status) && scenePhase == .active
+    }
+    private var dashboardSample: OrbitDashboardTelemetry? {
+        guard [.connected, .reasserting].contains(vpn.status), let sample = vpn.dashboardTelemetry,
+              (0...8).contains(Date().timeIntervalSince(sample.sampledAt)) else { return nil }
+        return sample
     }
     private var homeTunnelMemory: String {
-        guard [.connected, .reasserting].contains(vpn.status) else { return "—" }
-        guard let status = vpn.tunnelStatus, let bytes = status.memoryFootprintBytes,
-              (0...8).contains(Date().timeIntervalSince(status.sampledAt)) else {
-            return vpn.checkingStatus ? "Измерение…" : "—"
-        }
-        return String(format: "%.1f МБ", locale: Locale(identifier: "ru_RU"), Double(bytes) / 1_000_000)
+        guard active else { return "—" }
+        guard let bytes = dashboardSample?.memoryBytes else { return vpn.dashboardChecking ? "…" : "—" }
+        return String(format: "%.1f", locale: Locale(identifier: "ru_RU"), Double(bytes) / 1_000_000)
     }
     private var active: Bool { connected || vpn.status == .connecting || vpn.status == .reasserting }
     private var globePowerEnabled: Bool { !globePowerInFlight && !(adaptive.busy && !active) && vpn.status != .disconnecting }
@@ -122,68 +110,49 @@ struct Dashboard: View {
         default: return globePowerInFlight ? "Подключение…" : "VPN выключен"
         }
     }
-    // Never use the next selected server as a substitute for the active tunnel profile.
-    private var homeProbeKey: HomeProbeKey? {
-        let id: UUID?
-        if connected { id = vpn.tunnelStatus?.activeProfileID }
-        else if offline { id = store.selected }
-        else { return nil }
-        guard let id, let profile = store.servers.first(where: { $0.id == id }) else { return nil }
-        return HomeProbeKey(id: id, link: profile.link, network: adaptive.networkKind,
-                            transportRevision: OrbitNetworkSettings.load().effectiveTransport.revision,
-                            connected: connected,
-                            enabled: tab == 0 && scenePhase == .active && !adaptive.busy && !globePowerInFlight && !introPresented)
-    }
-    private func recentDirectProbe(_ key: HomeProbeKey) -> OrbitProbeSample? {
-        guard let network = key.network,
-              let sample = store.servers.first(where: { $0.id == key.id && $0.link == key.link })?.latestTCPProbe,
-              sample.network == network, sample.transportRevision == key.transportRevision,
-              (0...900).contains(Date().timeIntervalSince(sample.date)) else { return nil }
-        return sample
-    }
-    @MainActor private func refreshHomeProbe(_ key: HomeProbeKey) async {
-        guard key.enabled, key.network != nil, homeProbeKey == key, !Task.isCancelled else { return }
-        if recentDirectProbe(key) != nil { return }
-        homeProbePending = key
-        defer { if homeProbePending == key { homeProbePending = nil } }
-        let endpoint = OrbitTCPProbe.endpoint(key.link)
-        let delay: Int?
-        if let endpoint { delay = await OrbitTCPProbe.measure(endpoint) } else { delay = nil }
-        guard homeProbeKey == key, !Task.isCancelled else { return }
-        homeProbeReading = HomeProbeReading(key: key, delay: delay, unsupported: endpoint == nil)
-        // Connected measurements use ordinary system routing and are never fed into direct ranking.
-        if !key.connected, offline {
-            try? store.recordProbe(id: key.id, testedLink: key.link, delay: delay, network: key.network,
-                                   transportRevision: key.transportRevision, method: "tcp", unsupported: endpoint == nil)
-        }
-    }
     private var homeTCPValue: String {
-        guard let key = homeProbeKey else { return "—" }
-        if let sample = recentDirectProbe(key) {
-            if sample.unsupported == true { return "Недоступен" }
-            if let delay = sample.delay { return "\(delay) мс" }
-            return "Нет ответа"
-        }
-        if homeProbePending == key { return "Измерение…" }
-        if let reading = homeProbeReading, reading.key == key {
-            if reading.unsupported { return "Недоступен" }
-            if let delay = reading.delay { return "\(delay) мс" }
-            return "Нет ответа"
-        }
-        return "—"
+        guard connected || vpn.status == .reasserting else { return "—" }
+        guard let sample = dashboardSample else { return "…" }
+        if sample.recovering { return "…" }
+        if let delay = sample.tcpMilliseconds { return String(delay) }
+        return sample.tcpState == "unsupported" ? "—" : sample.tcpState == "timeout" ? "—" : "…"
     }
-    private var homeTCPLabel: String {
-        guard connected, let key = homeProbeKey else { return "TCP-пинг" }
-        return recentDirectProbe(key) != nil ? "TCP · до VPN" : "TCP · при VPN"
+    private var homeTCPNote: String {
+        guard active else { return "Нет соединения" }
+        guard let sample = dashboardSample, !sample.recovering else { return "Измерение…" }
+        switch sample.tcpState {
+        case "measured": return "Сервер доступен"
+        case "timeout": return "Нет ответа TCP"
+        case "unsupported": return "Не TCP-профиль"
+        default: return "Измерение…"
+        }
+    }
+    private func recordTelemetry(_ sample: OrbitDashboardTelemetry?) {
+        guard let sample else { return }
+        if let last = lastTelemetry, last.session == sample.session {
+            let dt = sample.sampledAt.timeIntervalSince(last.sampledAt)
+            if dt > 0, sample.sentBytes >= last.sentBytes, sample.receivedBytes >= last.receivedBytes {
+                trafficRate = (Double(sample.sentBytes - last.sentBytes) + Double(sample.receivedBytes - last.receivedBytes)) / dt
+            }
+        } else { memoryHistory = []; pingHistory = []; trafficRate = 0 }
+        if let bytes = sample.memoryBytes {
+            memoryHistory.append(Double(bytes) / 1_000_000)
+            if memoryHistory.count > 30 { memoryHistory.removeFirst() }
+        }
+        if let delay = sample.tcpMilliseconds, lastTelemetry?.probeID != sample.probeID || pingHistory.isEmpty {
+            pingHistory.append(Double(delay))
+            if pingHistory.count > 30 { pingHistory.removeFirst() }
+        }
+        lastTelemetry = sample
     }
     var body: some View {
         GeometryReader { geo in
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
-            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 351))
+            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 411))
             let introCenter = geo.size.height * 0.39
-            let statusHeight: CGFloat = 133
-            let freeSpace = max(0, geo.size.height - (compact ? 3 : 6) - 54 - globeHeight - statusHeight - 10 - 136)
+            let statusHeight: CGFloat = 177
+            let freeSpace = max(0, geo.size.height - (compact ? 3 : 6) - 54 - globeHeight - statusHeight - 26 - 136)
             let globeHomeCenter = CGFloat(54) + (compact ? 3 : 6) + freeSpace * 0.5 + globeHeight / 2
             let introShift = introCenter - globeHomeCenter
             ZStack {
@@ -204,6 +173,9 @@ struct Dashboard: View {
                                 .offset(y: introHolding ? introShift : 0)
                                 .opacity(introHolding && !introRevealed ? 0 : 1)
                                 .zIndex(introPresented ? 2 : 0)
+                            Text(active ? "КОСНИСЬ ЗЕМЛИ ДЛЯ ОТКЛЮЧЕНИЯ" : "КОСНИСЬ ЗЕМЛИ ДЛЯ ПОДКЛЮЧЕНИЯ")
+                                .font(.system(size: 9, weight: .medium)).tracking(1).foregroundStyle(.secondary)
+                                .frame(height: 16).opacity(introHolding ? 0 : 1)
                             connectionGlassCard
                                 .frame(height: statusHeight).padding(.top, 10)
                                 .opacity(introHolding ? 0 : 1)
@@ -228,7 +200,7 @@ struct Dashboard: View {
                                 HStack { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Поиск сервера", text: $serverSearch) }.padding(12).orbitPanel()
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 7) {
-                                        ForEach(["Все", "Избранное", "Подписки", "StealthSurf"], id: \.self) { filter in
+                                        ForEach(["Все", "Быстрые", "Избранное", "Подписки", "StealthSurf"], id: \.self) { filter in
                                             Button { serverFilter = filter } label: { Text(filter).font(.caption).padding(.horizontal, 10).frame(height: 40).background(serverFilter == filter ? appearance.theme.edge.opacity(0.09) : .clear, in: Capsule()).orbitPanel(20) }
                                         }
                                     }
@@ -292,13 +264,17 @@ struct Dashboard: View {
             if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
             else { metrics.clearExit() }
         }
-        .task(id: homeProbeKey) {
-            if let key = homeProbeKey { await refreshHomeProbe(key) }
+        .onChange(of: vpn.dashboardTelemetry) { _, sample in recordTelemetry(sample) }
+        .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
+            thermalConstrained = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
         }
         .task(id: homeStatusPolling) {
             guard homeStatusPolling else { return }
+            var tick = 0
             while !Task.isCancelled && homeStatusPolling {
-                vpn.refreshTunnelStatus()
+                vpn.refreshDashboardTelemetry()
+                if tick % 3 == 0 { vpn.refreshTunnelStatus() }
+                tick += 1
                 do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { break }
             }
         }
@@ -323,10 +299,10 @@ struct Dashboard: View {
         .alert("Подключение", isPresented: $showVPNError) { Button("ОК", role: .cancel) {} } message: { Text(vpn.errorMessage) }
         .onChange(of: vpn.status) { _, value in
             switch value {
-            case .connected: history.record("VPN подключён"); vpn.refreshTunnelStatus()
+            case .connected: history.record("VPN подключён"); vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus()
             case .connecting: history.record("Подключение")
-            case .reasserting: history.record("Восстановление"); vpn.refreshTunnelStatus()
-            case .disconnected: history.record("VPN отключён")
+            case .reasserting: history.record("Восстановление"); vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus()
+            case .disconnected: history.record("VPN отключён"); memoryHistory = []; pingHistory = []; lastTelemetry = nil; trafficRate = 0
             default: break
             }
         }
@@ -399,7 +375,7 @@ struct Dashboard: View {
             Text("ORBIT").font(.system(size: 22, weight: .semibold)).tracking(1)
             Text("VPN").font(.system(size: 22, weight: .light)).foregroundStyle(.secondary)
             Spacer()
-            Button { settingsRoute = nil; tab = 2 } label: {
+            Button { withAnimation(appearance.motion ? .easeInOut(duration: 0.2) : nil) { settingsRoute = nil; tab = 2 } } label: {
                 Image(systemName: "gearshape").font(.system(size: 22, weight: .regular))
                     .frame(width: 44, height: 44).orbitGravityGlass(22)
             }.accessibilityLabel("Настройки")
@@ -438,49 +414,47 @@ struct Dashboard: View {
         }
     }
     private var connectionGlassCard: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Circle().fill(Color.white.opacity(connected ? 0.90 : 0.24))
-                    .frame(width: 5, height: 5)
-                    .shadow(color: Color.white.opacity(connected ? 0.30 : 0), radius: 4)
-                Text(globeStatus)
-                    .font(.system(size: 11, weight: .medium)).tracking(0.6)
-                    .foregroundStyle(Color.white.opacity(connected ? 0.92 : 0.50))
-            }.frame(height: 27)
-            Divider().opacity(0.12).padding(.horizontal, 12)
-            if connected {
-                exitIPRow.frame(height: 33)
-            } else {
-                HStack {
-                    Text("IP").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    Spacer()
-                    Text("—").font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
-                }.padding(.horizontal, 12).frame(height: 33)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 7) {
+                Circle().fill(connected ? red : Color.gray.opacity(0.55)).frame(width: 7, height: 7)
+                    .shadow(color: connected ? red.opacity(0.5) : .clear, radius: 5)
+                Text(globeStatus.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.8)
+                Spacer(minLength: 3)
+                if active, let started = dashboardSample?.startedAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text(sessionClock(started, now: context.date)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    }
+                } else { Text("00:00:00").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary) }
             }
-            Divider().opacity(0.12).padding(.horizontal, 12)
-            HStack(spacing: 6) {
-                Image(systemName: "waveform.path").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                Text(homeTCPLabel).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                Text(homeTCPValue).font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .foregroundStyle(Color.white.opacity(homeTCPValue == "—" ? 0.45 : 0.94))
-                    .lineLimit(1).minimumScaleFactor(0.75)
-            }.padding(.horizontal, 12).frame(height: 32)
-                .accessibilityElement(children: .combine)
-            Divider().opacity(0.12).padding(.horizontal, 12)
-            HStack(spacing: 6) {
-                Image(systemName: "memorychip").font(.system(size: 12, weight: .light)).foregroundStyle(.secondary)
-                Text("Память туннеля").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                Text(homeTunnelMemory).font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .foregroundStyle(Color.white.opacity(homeTunnelMemory == "—" ? 0.45 : 0.94))
-                    .lineLimit(1).minimumScaleFactor(0.75)
-            }.padding(.horizontal, 12).frame(height: 32)
-                .accessibilityElement(children: .combine)
-        }
-        .padding(.vertical, 3)
-        .frame(maxWidth: 310)
-        .orbitGravityGlass(20)
+            if connected { exitIPRow }
+            else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("ВНЕШНИЙ IP").font(.system(size: 9, weight: .medium)).tracking(1.1).foregroundStyle(.secondary)
+                    Text("—").font(.system(size: 18, design: .monospaced)).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Divider().opacity(0.16)
+            HStack(alignment: .top, spacing: 12) {
+                telemetryMetric("TCP-ПИНГ", homeTCPValue, "мс", homeTCPNote, pingHistory, red)
+                Rectangle().fill(Color.white.opacity(0.10)).frame(width: 0.5)
+                telemetryMetric("ПАМЯТЬ ТУННЕЛЯ", homeTunnelMemory, "МБ", active ? "Обновление · 3 сек" : "Нет соединения", memoryHistory, Color.white.opacity(0.55))
+            }
+        }.padding(15).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).orbitGravityGlass(23)
+    }
+    private func sessionClock(_ start: Date, now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(start)))
+        return String(format: "%02d:%02d:%02d", s / 3600, (s / 60) % 60, s % 60)
+    }
+    private func telemetryMetric(_ title: String, _ value: String, _ unit: String, _ note: String, _ samples: [Double], _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.system(size: 9, weight: .medium)).tracking(0.8).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(value).font(.system(size: 25, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                Text(unit).font(.system(size: 10)).foregroundStyle(.secondary)
+            }
+            Text(note).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            OrbitTelemetryGraph(samples: active ? samples : [], color: color).frame(height: 15)
+        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }
     private var exitIPPreview: String {
         if metrics.ipChecking && metrics.ip == "—" { return "Проверка…" }
@@ -498,13 +472,14 @@ struct Dashboard: View {
             fullExitAddress = metrics.ip
             showFullExitAddress = true
         } label: {
-            HStack(spacing: 7) {
-                Text(metrics.ipVersion).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                Text(exitIPPreview)
-                    .font(.system(size: 12, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.75)
-                if let flag = metrics.ipFlag { Text(flag).font(.system(size: 17)) }
-            }.padding(.horizontal, 12).frame(maxWidth: 340).contentShape(Rectangle())
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("ВНЕШНИЙ " + metrics.ipVersion.uppercased()).font(.system(size: 9, weight: .medium)).tracking(1.1).foregroundStyle(.secondary)
+                    Text(exitIPPreview).font(.system(size: 18, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.65)
+                }
+                Spacer(minLength: 5)
+                if let flag = metrics.ipFlag { Text(flag).font(.system(size: 22)) }
+            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(OrbitTapStyle())
         .disabled(metrics.ip == "—")
@@ -590,12 +565,13 @@ struct Dashboard: View {
                 }.orbitGravityGlass(23, expanded: true).transition(.move(edge: .bottom).combined(with: .opacity))
             }
             VStack(spacing: 0) {
-                Button { toggleLocations(!expandedLocations) } label: { serverRow(selectedServer, arrow: true) }
+                Button { withAnimation(appearance.motion ? .easeInOut(duration: 0.2) : nil) { expandedLocations = false; tab = 1 } } label: { serverRow(selectedServer, arrow: true) }
                 Divider().opacity(0.25).padding(.horizontal, 18)
-                Button { openSelectedConfig() } label: {
-                    Text("Настройки конфига").font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity).frame(minHeight: 44)
-                }
+                HStack(spacing: 0) {
+                    Button { openSelectedConfig() } label: { Label("Конфигурация", systemImage: "slider.horizontal.3").font(.system(size: 12)).frame(maxWidth: .infinity, minHeight: 44) }
+                    Rectangle().fill(Color.white.opacity(0.12)).frame(width: 0.5, height: 27)
+                    Button { showStudio = true } label: { Label("ORBIT Studio", systemImage: "sparkles").font(.system(size: 12)).frame(maxWidth: .infinity, minHeight: 44) }
+                }.foregroundStyle(.secondary)
             }.orbitGravityGlass(23)
         }
     }
@@ -633,11 +609,13 @@ struct Dashboard: View {
                 settingsRow("Транспорт и TLS", "point.3.connected.trianglepath.dotted") { showTransport = true }
                 settingsRow("История соединений", "clock.arrow.circlepath") { showHistory = true }
             }.orbitPanel(25)
+        case "Laboratory":
+            laboratoryContent
         case "Другое":
             VStack(spacing: 0) {
-                HStack { Text("Версия приложения"); Spacer(); Text("ORBIT " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")).foregroundStyle(.secondary) }.padding(17)
+                HStack { Text("Версия приложения"); Spacer(); Text("Build " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—")).foregroundStyle(.secondary) }.padding(17)
                 Divider().opacity(0.15)
-                HStack { Text("Версия Xray"); Spacer(); Text("Ferrum " + (Bundle.main.object(forInfoDictionaryKey: "OrbitFerrumVersion") as? String ?? "—")).foregroundStyle(.secondary) }.padding(17)
+                HStack { Text("Версия Ferrum"); Spacer(); Text("Ferrum " + (Bundle.main.object(forInfoDictionaryKey: "OrbitFerrumVersion") as? String ?? "—")).foregroundStyle(.secondary) }.padding(17)
                 Divider().opacity(0.15)
                 Link(destination: URL(string: "https://t.me/sharleeey")!) { HStack { Text("Telegram"); Spacer(); Text("@sharleeey").foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption) }.padding(17) }
                 settingsRow("История соединений", "clock.arrow.circlepath") { showHistory = true }
@@ -659,7 +637,8 @@ struct Dashboard: View {
             VStack(spacing: 0) { settingsRow("Движок", "cpu") { showEngine = true } }.orbitPanel(25)
             VStack(spacing: 0) {
                 settingsRow("Защита", "lock") { showSecurity = true }
-                settingsRow("Оформление", "paintpalette") { showStudio = true }
+                settingsRow("ORBIT Studio", "paintpalette") { showStudio = true }
+                settingsRow("Laboratory", "waveform.path.ecg") { settingsRoute = "Laboratory" }
                 settingsRow("Другое", "ellipsis.circle") { settingsRoute = "Другое" }
             }.orbitPanel(25)
             VStack(spacing: 0) {
@@ -667,6 +646,23 @@ struct Dashboard: View {
                 settingsRow("Предложить идею", "lightbulb") { settingsRoute = "Предложить идею" }
             }.orbitPanel(25)
         }
+    }
+    private var laboratoryContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Состояние туннеля").font(.title2.weight(.semibold))
+            Text("Фактические данные расширения · обновление каждые 3 сек").font(.caption).foregroundStyle(.secondary)
+            telemetryMetric("ПАМЯТЬ", homeTunnelMemory, "МБ", "Физическая память процесса", memoryHistory, red)
+            OrbitTelemetryGraph(samples: memoryHistory, color: red).frame(height: 85)
+            if let peak = dashboardSample?.peakBytes { Text("Пик замеров: " + String(format: "%.1f МБ", Double(peak) / 1_000_000)).font(.caption).foregroundStyle(.secondary) }
+            Divider().opacity(0.2)
+            telemetryMetric("TCP-ПИНГ", homeTCPValue, "мс", homeTCPNote, pingHistory, red)
+            Divider().opacity(0.2)
+            if let sample = dashboardSample {
+                diagnosticRow("Отправлено", ByteCountFormatter.string(fromByteCount: Int64(clamping: sample.sentBytes), countStyle: .decimal), "arrow.up")
+                diagnosticRow("Получено", ByteCountFormatter.string(fromByteCount: Int64(clamping: sample.receivedBytes), countStyle: .decimal), "arrow.down")
+                diagnosticRow("Трафик", ByteCountFormatter.string(fromByteCount: Int64(max(0, trafficRate)), countStyle: .decimal) + "/с", "waveform.path")
+            } else { Text("Подключите VPN для получения показателей").font(.caption).foregroundStyle(.secondary) }
+        }.padding(18).orbitPanel(23)
     }
     private func finishIntro() {
         guard !introFinished, !introSettling else { return }
@@ -687,7 +683,7 @@ struct Dashboard: View {
     private var visibleServers: [OrbitServer] {
         let list = store.servers.filter { server in
             let matches = serverSearch.isEmpty || server.name.localizedCaseInsensitiveContains(serverSearch)
-            return matches && (serverFilter == "Все" || (serverFilter == "Избранное" && server.favorite == true) || (serverFilter == "Подписки" && server.subscription != nil) || (serverFilter == "StealthSurf" && server.stealthSurfConfigID != nil))
+            return matches && (serverFilter == "Все" || (serverFilter == "Быстрые" && (server.latestTCPProbe?.delay ?? Int.max) <= 100) || (serverFilter == "Избранное" && server.favorite == true) || (serverFilter == "Подписки" && server.subscription != nil) || (serverFilter == "StealthSurf" && server.stealthSurfConfigID != nil))
         }
         return list.sorted { a, b in
             if sortByDelay {
@@ -738,5 +734,30 @@ struct Dashboard: View {
             Text(value).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 .lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.trailing)
         }.frame(minHeight: 44)
+    }
+}
+
+ 
+/// Real samples only; no fabricated sparklines when no data is available.
+private struct OrbitTelemetryGraph: View {
+    let samples: [Double]
+    let color: Color
+    var body: some View {
+        GeometryReader { geo in
+            let values = samples.filter { $0.isFinite }
+            let low = values.min() ?? 0
+            let high = max(low + 1, values.max() ?? 1)
+            let width = max(1, geo.size.width)
+            let height = max(1, geo.size.height)
+            Path { path in
+                guard !values.isEmpty else { path.move(to: CGPoint(x: 0, y: height * 0.8)); path.addLine(to: CGPoint(x: width, y: height * 0.8)); return }
+                if values.count == 1 { path.addEllipse(in: CGRect(x: width - 5, y: height / 2 - 2, width: 4, height: 4)); return }
+                for (i, value) in values.enumerated() {
+                    let x = width * CGFloat(i) / CGFloat(values.count - 1)
+                    let y = height - 2 - CGFloat((value - low) / (high - low)) * max(1, height - 4)
+                    if i == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
+                }
+            }.stroke(values.isEmpty ? Color.white.opacity(0.12) : color, style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+        }.accessibilityHidden(true)
     }
 }

@@ -10,6 +10,9 @@ import Combine
     @Published private(set) var systemStrictConfigured: Bool?
     @Published private(set) var geoUpdating = false
     @Published private(set) var geoMessage = ""
+    @Published private(set) var dashboardTelemetry: OrbitDashboardTelemetry?
+    @Published private(set) var dashboardChecking = false
+    private var dashboardRequest = UUID()
     private var statusRequest = UUID()
     private var toggling = false
     private var manager: NETunnelProviderManager?
@@ -39,6 +42,7 @@ import Combine
                 self?.checkGeoSchedule()
                 if let self, ![.connected, .reasserting].contains(self.status) {
                     self.statusRequest = UUID(); self.checkingStatus = false; self.tunnelStatus = nil
+                    self.dashboardRequest = UUID(); self.dashboardChecking = false; self.dashboardTelemetry = nil
                 }
             }
         }
@@ -142,6 +146,28 @@ import Combine
             guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
             self.checkingStatus = false
             self.tunnelStatus = nil
+        }
+    }
+    func refreshDashboardTelemetry() {
+        guard let session = manager?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
+            dashboardRequest = UUID(); dashboardChecking = false; dashboardTelemetry = nil; return
+        }
+        guard !dashboardChecking else { return }
+        let id = UUID(); dashboardRequest = id; dashboardChecking = true
+        do {
+            try session.sendProviderMessage(OrbitDashboardTelemetry.request) { [weak self] data in
+                Task { @MainActor in
+                    guard let self, self.dashboardRequest == id, self.dashboardChecking else { return }
+                    self.dashboardChecking = false
+                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current), let data else { return }
+                    if let sample = try? JSONDecoder().decode(OrbitDashboardTelemetry.self, from: data) { self.dashboardTelemetry = sample }
+                }
+            }
+        } catch { dashboardChecking = false }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_800_000_000)
+            guard let self, self.dashboardRequest == id else { return }
+            self.dashboardChecking = false
         }
     }
     var label: String {

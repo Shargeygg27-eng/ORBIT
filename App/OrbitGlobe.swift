@@ -71,7 +71,7 @@ struct OrbitGlobe: UIViewRepresentable {
     var powerEnabled = true
     var powerLabel = "VPN"
     var powerValue = ""
-    var powerHint = "Двойное касание переключает VPN. Серверы доступны в меню локаций."
+    var powerHint = "Коснитесь Земли для переключения VPN. Удерживайте метку для выбора сервера."
     var onPower: (() -> Void)? = nil
     var onInteract: () -> Void = {}
     var onSelect: (UUID) -> Void = { _ in }
@@ -127,15 +127,31 @@ struct OrbitGlobe: UIViewRepresentable {
         }
         @objc func tap(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended, interactive, !rebirth.running, let view else { return }
-            // Ignore cloud/rim overlays. A front-facing marker still selects its server.
-            // A tap on the Earth itself toggles VPN; empty space is inert.
-            let hits = view.hitTest(gesture.location(in: view), options: nil)
-            guard let hit = hits.first(where: { $0.node === globe || $0.node.parent === points }) else { return }
-            if hit.node.parent === points, let name = hit.node.name, let id = UUID(uuidString: name) {
-                onSelect(id)
-            } else if hit.node === globe {
-                requestPower()
+            let point = gesture.location(in: view)
+            if onPower != nil {
+                // Orthographic projection gives a circular silhouette at every zoom.
+                // Do not raycast through transparent clouds, the torus or individual triangles.
+                let center = view.projectPoint(SCNVector3(0, 0, 0))
+                let edgeX = view.projectPoint(SCNVector3(1.026, 0, 0))
+                let edgeY = view.projectPoint(SCNVector3(0, 1.026, 0))
+                let rx = max(1, CGFloat(abs(edgeX.x - center.x)))
+                let ry = max(1, CGFloat(abs(edgeY.y - center.y)))
+                let dx = (point.x - CGFloat(center.x)) / rx
+                let dy = (point.y - CGFloat(center.y)) / ry
+                if dx * dx + dy * dy <= 1.0 { requestPower() }
+            } else {
+                selectMarker(at: point, in: view)
             }
+        }
+        @objc func hold(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began, interactive, !rebirth.running, !panActive, !pinchActive, let view else { return }
+            selectMarker(at: gesture.location(in: view), in: view)
+        }
+        private func selectMarker(at point: CGPoint, in view: SCNView) {
+            let hits = view.hitTest(point, options: nil)
+            guard let hit = hits.first(where: { $0.node === globe || $0.node.parent === points }),
+                  hit.node.parent === points, let name = hit.node.name, let id = UUID(uuidString: name) else { return }
+            onSelect(id)
         }
         func setSpin(_ enabled: Bool) {
             if rotation != enabled {
@@ -305,8 +321,10 @@ struct OrbitGlobe: UIViewRepresentable {
         pan.maximumNumberOfTouches = 1; pan.delegate = c
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinch(_:)))
         pinch.delegate = c
-        tap.require(toFail: pan); tap.require(toFail: pinch)
-        view.addGestureRecognizer(pan); view.addGestureRecognizer(pinch); view.addGestureRecognizer(tap)
+        let hold = UILongPressGestureRecognizer(target: c, action: #selector(Coordinator.hold(_:)))
+        hold.minimumPressDuration = 0.45; hold.allowableMovement = 8; hold.delegate = c
+        tap.require(toFail: pan); tap.require(toFail: pinch); tap.require(toFail: hold)
+        view.addGestureRecognizer(pan); view.addGestureRecognizer(pinch); view.addGestureRecognizer(hold); view.addGestureRecognizer(tap)
         return view
     }
     func updateUIView(_ view: SCNView, context: Context) {

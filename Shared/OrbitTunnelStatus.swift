@@ -39,3 +39,21 @@ struct OrbitTunnelStatus: Codable {
     var dnsTimeoutMs: Int? = nil
     var dnsCacheConfigured: Bool? = nil
 }
+
+ 
+/// Lightweight dashboard IPC. No engine health queries, no credentials or hostnames.
+struct OrbitDashboardTelemetry: Codable, Equatable {
+    static let request = Data("orbit.dashboard.v1".utf8)
+    let session: UUID
+    let sampledAt: Date
+    let startedAt: Date?
+    let profileID: UUID?
+    let recovering: Bool
+    let memoryBytes: UInt64?
+    let peakBytes: UInt64?
+    let probeID: UUID
+    let tcpState: String
+    let tcpMilliseconds: Int?
+    let sentBytes: UInt64
+    let receivedBytes: UInt64
+}

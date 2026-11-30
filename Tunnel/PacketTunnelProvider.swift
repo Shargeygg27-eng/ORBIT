@@ -29,6 +29,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var failClosed = false
     private var sessionID = UUID()
     private var memoryPeak: UInt64?
+    private var dashboardProbeTask: Task<Void, Never>?
+    private var dashboardProbeID = UUID()
+    private var dashboardTCPState = "pending"
+    private var dashboardTCPMilliseconds: Int?
+    private var traffic = OrbitTunnelTrafficMeter()
     private var engineHealth: Bool = false
     private var engineHealthTime: UInt64 = 0
     private func checkEngineHealth(force: Bool = false) -> Bool {
@@ -78,6 +83,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             OrbitGeoStore.shared.activate()
             self.failClosed = false
             self.memoryPeak = nil
+            self.traffic = OrbitTunnelTrafficMeter()
             self.bridgeFallbackReason = nil
             self.localProxyPort = nil
             self.failedEngines.removeAll()
@@ -110,6 +116,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         self.startWatchdog()
                         self.startPathMonitor()
                         self.finishStart(nil)
+                        self.startDashboardProbe(profile)
                         self.readPackets()
                     } catch {
                         self.stopEngine()
@@ -152,11 +159,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let next = PacketBridgeFactory.make(choice)
         bridge = next
         let flow = packetFlow
+        let meter = traffic
         try next.start(port: port, mtu: mtu) { [weak flow] packet in
             guard let flow, let first = packet.first else { return false }
             let version = first >> 4
             guard version == 4 || version == 6 else { return false }
-            return flow.writePackets([packet], withProtocols: [NSNumber(value: version == 6 ? AF_INET6 : AF_INET)])
+            let written = flow.writePackets([packet], withProtocols: [NSNumber(value: version == 6 ? AF_INET6 : AF_INET)])
+            if written { meter.addReceived(packet.count) }
+            return written
         }
         guard next.isConnected else { throw TunnelFailure.bridgeStart }
     }
@@ -239,6 +249,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard !recovering else { return }
         recovering = true
         reasserting = true
+        cancelDashboardProbe()
         healthySince = nil
         generation += 1
         stopBridge()
@@ -273,6 +284,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.recovering = false
                 self.reasserting = false
                 self.healthySince = Date()
+                self.startDashboardProbe(candidate)
                 self.readPackets()
             } catch {
                 self.stopBridge()
@@ -298,8 +310,37 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return settings
     }
 
+    private func cancelDashboardProbe() {
+        dashboardProbeTask?.cancel(); dashboardProbeTask = nil
+        dashboardProbeID = UUID(); dashboardTCPState = "pending"; dashboardTCPMilliseconds = nil
+    }
+
+    private func startDashboardProbe(_ profile: String) {
+        cancelDashboardProbe()
+        guard let endpoint = OrbitTCPProbe.endpoint(profile) else { dashboardTCPState = "unsupported"; return }
+        let token = dashboardProbeID
+        // Only connect to the actual active VPN server endpoint; no HTTP payload or arbitrary host.
+        dashboardProbeTask = Task { [weak self] in
+            let delay = await OrbitTCPProbe.measure(endpoint, timeout: 4)
+            guard !Task.isCancelled else { return }
+            self?.queue.async { [weak self] in
+                guard let self, self.dashboardProbeID == token, self.activeNetwork != nil, !self.recovering, !self.failClosed else { return }
+                self.dashboardTCPMilliseconds = delay
+                self.dashboardTCPState = delay == nil ? "timeout" : "measured"
+                self.dashboardProbeTask = nil
+            }
+        }
+    }
+
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
         queue.async {
+            if messageData == OrbitDashboardTelemetry.request {
+                guard self.activeNetwork != nil else { completionHandler?(nil); return }
+                let bytes = self.sampleMemory()
+                let totals = self.traffic.snapshot()
+                let reading = OrbitDashboardTelemetry(session: self.sessionID, sampledAt: Date(), startedAt: self.startedAt, profileID: self.activeProfileID, recovering: self.recovering, memoryBytes: bytes, peakBytes: self.memoryPeak, probeID: self.dashboardProbeID, tcpState: self.dashboardTCPState, tcpMilliseconds: self.dashboardTCPMilliseconds, sentBytes: totals.0, receivedBytes: totals.1)
+                completionHandler?(try? JSONEncoder().encode(reading)); return
+            }
             if messageData.starts(with: OrbitGeoCommand.prefix) {
                 guard self.activeNetwork != nil, !self.recovering, !self.failClosed else { completionHandler?(Data([0])); return }
                 do { try OrbitGeoStore.shared.receive(OrbitGeoCommand.decode(messageData)); completionHandler?(Data([1])) }
@@ -390,7 +431,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 if self.failClosed { self.readPackets(); return }
                 guard let bridge = self.bridge else { return }
                 do {
-                    for packet in packets { try bridge.write(packet) }
+                    var sent = 0
+                    for packet in packets { try bridge.write(packet); sent += packet.count }
+                    self.traffic.addSent(sent)
                     self.readPackets()
                 } catch { if !self.tryRuntimeBridgeFallback() { self.beginRecovery(TunnelFailure.packetWrite) } }
             }
@@ -403,6 +446,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // Keep the installed routes while this provider remains alive.
             // No bridge and no DIRECT fallback. User may explicitly disconnect.
             failClosed = true
+            cancelDashboardProbe()
             recovering = true
             reasserting = true
             recoveryTask?.cancel()
@@ -416,6 +460,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func stopEngine() {
+        cancelDashboardProbe()
         watchdog?.cancel()
         watchdog = nil
         sessionID = UUID()
@@ -455,4 +500,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler()
         }
     }
+}
+
+ 
+/// Counts successful packet-flow writes only. A meter belongs to one VPN session.
+/// The bridge output callback may arrive on a native thread.
+private final class OrbitTunnelTrafficMeter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sent: UInt64 = 0
+    private var received: UInt64 = 0
+    func addSent(_ bytes: Int) { lock.lock(); sent &+= UInt64(max(0, bytes)); lock.unlock() }
+    func addReceived(_ bytes: Int) { lock.lock(); received &+= UInt64(max(0, bytes)); lock.unlock() }
+    func snapshot() -> (UInt64, UInt64) { lock.lock(); defer { lock.unlock() }; return (sent, received) }
 }
