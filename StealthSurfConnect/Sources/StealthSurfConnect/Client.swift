@@ -52,7 +52,23 @@ public struct Client {
  return data
  }
  public func profile() async throws -> Data { try await request("/profile") }
- public func configs() async throws -> [VPNConfig] { let data = try await request("/configs",query:[.init(name:"limit",value:"1000"),.init(name:"offset",value:"0")]); return try JSONDecoder().decode(ResultEnvelope<[VPNConfig?]>.self,from:data).data.compactMap{$0} }
+ public func configs() async throws -> [VPNConfig] {
+  var result: [VPNConfig] = []
+  var seen = Set<Int>()
+  let limit = 1000
+  for page in 0..<20 {
+   try Task.checkCancellation()
+   let data = try await request("/configs", query: [.init(name:"limit",value:String(limit)),.init(name:"offset",value:String(page * limit))])
+   let rows = try JSONDecoder().decode(ResultEnvelope<[VPNConfig?]>.self,from:data).data
+   var inserted = 0
+   for config in rows.compactMap({$0}) where seen.insert(config.id).inserted {
+    result.append(config); inserted += 1
+   }
+   if rows.count < limit { return result }
+   guard inserted > 0 else { throw APIError.invalidResponse }
+  }
+  throw APIError.invalidResponse
+ }
  public func locations() async throws -> Data { try await request("/locations") }
  public func servers(location: Int, protocolName: String) async throws -> Data { try await request("/configs/available-servers",query:[.init(name:"location_id",value:String(location)),.init(name:"protocol",value:protocolName)]) }
  public func updateSettings(id: Int, reviewedJSON: Data, confirmed: Bool = false) async throws -> Data {

@@ -36,7 +36,10 @@ struct OrbitGlass: ViewModifier {
  @AppStorage("orbit.studio.outlineWidth") private var outlineWidth = 0.5
  func body(content: Content) -> some View {
   let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-  return content.background(Color.white.opacity(reduceTransparency ? max(0.14, OrbitConnectPalette.fill(panelOpacity)) : max(0.07, OrbitConnectPalette.fill(panelOpacity))), in: shape)
+  return content.background {
+   if reduceTransparency { shape.fill(Color.white.opacity(max(0.14, OrbitConnectPalette.fill(panelOpacity)))) }
+   else { shape.fill(.ultraThinMaterial).overlay { shape.fill(Color.white.opacity(OrbitConnectPalette.fill(panelOpacity))) } }
+  }
    .overlay(shape.strokeBorder(Color.white.opacity(0.20),lineWidth:OrbitConnectPalette.width(outlineWidth)).allowsHitTesting(false))
    .contentShape(shape)
  }

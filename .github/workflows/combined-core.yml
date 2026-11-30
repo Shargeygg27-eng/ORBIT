@@ -1,5 +1,5 @@
 name: ORBIT — Build 12
-# Event Horizon retry: remove obsolete duplicate Swift filename; all cache keys preserved.
+# Build 12 candidate: approved icon direction, API synchronization and diagnostic reporting.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
@@ -191,7 +191,8 @@ jobs:
           mkdir -p "$ROOT/AppIcon.appiconset"
           printf '%s' '{"info":{"author":"xcode","version":1}}' > "$ROOT/Contents.json"
           printf '%s' '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > "$ROOT/AppIcon.appiconset/Contents.json"
-          swift orbit-app/CoreBuild/ReleaseIcon.swift "$ROOT/AppIcon.appiconset/icon.png"
+          swift orbit-app/CoreBuild/ReleaseIcon.swift "$ROOT/AppIcon.appiconset/icon.png" orbit-app/App/OrbitEarthDay.jpg
+          test "$(sips -g pixelWidth -g pixelHeight "$ROOT/AppIcon.appiconset/icon.png" | grep -c 1024)" = 2
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Test profile parsing and network settings
@@ -213,6 +214,9 @@ jobs:
           "$RUNNER_TEMP/transport-checks"
           swiftc Shared/OrbitProfile.swift Shared/OrbitAssistantSubscription.swift CoreBuild/AssistantSubscriptionChecks.swift -o "$RUNNER_TEMP/assistant-checks"
           "$RUNNER_TEMP/assistant-checks"
+      - name: Test StealthSurfConnect package
+        working-directory: orbit-app/StealthSurfConnect
+        run: swift test
       - name: Fetch Ferrum license
         run: |
           mkdir -p orbit-app/App/Ferrum-Licenses

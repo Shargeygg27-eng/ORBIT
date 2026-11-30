@@ -670,6 +670,9 @@ struct Dashboard: View {
             diagnosticRow("Пакетный мост", vpn.tunnelStatus.map { $0.bridgeConnected ? "Работает" : "Не активен" } ?? "Не подтверждён", "network")
             diagnosticRow("Движок", vpn.tunnelStatus.map { $0.engineRunning ? ($0.activeEngine ?? "Работает") : "Не запущен" } ?? "Не подтверждён", "cpu")
             if !vpn.telemetryError.isEmpty { Text(vpn.telemetryError).font(.caption).foregroundStyle(.orange) }
+            if !vpn.statusTelemetryError.isEmpty { Text(vpn.statusTelemetryError).font(.caption).foregroundStyle(.orange) }
+            if let sample = dashboardSample { Text("Телеметрия: " + sample.sampledAt.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.secondary) }
+            if let bytes = OrbitAppMemory.footprint() { diagnosticRow("Память приложения", String(format: "%.1f МБ", Double(bytes) / 1_000_000), "memorychip") }
             Button { vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus() } label: { Label("Обновить диагностику", systemImage: "arrow.clockwise").frame(maxWidth: .infinity).padding(12).orbitControl(18) }
             telemetryMetric("ПАМЯТЬ", homeTunnelMemory, "МБ", "Физическая память процесса", memoryHistory, red)
             OrbitTelemetryGraph(samples: memoryHistory, color: red).frame(height: 85)

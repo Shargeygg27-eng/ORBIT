@@ -13,6 +13,7 @@ import Combine
     @Published private(set) var dashboardTelemetry: OrbitDashboardTelemetry?
     @Published private(set) var dashboardChecking = false
     @Published private(set) var telemetryError = ""
+    @Published private(set) var statusTelemetryError = ""
     private var dashboardRequest = UUID()
     private var statusRequest = UUID()
     private var toggling = false
@@ -45,7 +46,7 @@ import Combine
                 self?.status = self?.manager?.connection.status ?? .invalid
                 self?.checkGeoSchedule()
                 if let self, ![.connected, .reasserting].contains(self.status) {
-                    self.statusRequest = UUID(); self.checkingStatus = false; self.tunnelStatus = nil
+                    self.statusRequest = UUID(); self.checkingStatus = false; self.tunnelStatus = nil; self.statusTelemetryError = ""
                     self.dashboardRequest = UUID(); self.dashboardChecking = false; self.dashboardTelemetry = nil; self.telemetryError = ""
                 }
             }
@@ -141,16 +142,19 @@ import Combine
                 Task { @MainActor in
                     guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
                     self.checkingStatus = false
-                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current), let data else { self.tunnelStatus = nil; return }
-                    self.tunnelStatus = try? JSONDecoder().decode(OrbitTunnelStatus.self, from: data)
+                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current) else { self.tunnelStatus = nil; return }
+                    guard let data else { self.tunnelStatus = nil; self.statusTelemetryError = "Расширение не вернуло состояние движка"; return }
+                    do { self.tunnelStatus = try JSONDecoder().decode(OrbitTunnelStatus.self, from: data); self.statusTelemetryError = "" }
+                    catch { self.tunnelStatus = nil; self.statusTelemetryError = "Не удалось прочитать состояние движка" }
                 }
             }
-        } catch { checkingStatus = false; tunnelStatus = nil }
+        } catch { checkingStatus = false; tunnelStatus = nil; statusTelemetryError = "Не удалось запросить состояние движка" }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 10_000_000_000)
             guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
             self.checkingStatus = false
             self.tunnelStatus = nil
+            self.statusTelemetryError = "Истекло время ожидания состояния движка"
         }
     }
     func refreshDashboardTelemetry() {
