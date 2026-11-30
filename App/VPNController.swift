@@ -53,6 +53,8 @@ import Combine
             if [.connected, .connecting, .reasserting].contains(manager.connection.status) { manager.connection.stopVPNTunnel(); return }
             guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { errorMessage = "Import a server profile first"; return }
             let network = try OrbitNetworkSettings.loadValidated()
+            do { try OrbitConfigEngine.validateSelection(link, settings: network) }
+            catch { errorMessage = "Профиль несовместим с выбранным ядром или сетевыми параметрами."; return }
             let encodedNetwork = try network.encoded()
             let config = NETunnelProviderProtocol()
             config.providerBundleIdentifier = try providerIdentifier()

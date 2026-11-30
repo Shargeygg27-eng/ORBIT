@@ -18,6 +18,9 @@ struct OrbitEngineView: View {
                     if [.connected, .reasserting].contains(vpn.status), let status = vpn.tunnelStatus {
                         LabeledContent("Версия активного ядра", value: status.version ?? "Не определена")
                         LabeledContent("Контроллер", value: status.controllerVersion ?? "Не подтверждён")
+                        if let reason = status.lastEngineRecovery {
+                            Text(reason + " · автоматическое восстановление").font(.caption).foregroundStyle(.secondary)
+                        }
                         LabeledContent("Активный мост", value: status.bridge)
                         if let reason = status.bridgeFallbackReason {
                             LabeledContent("Выбранный мост", value: status.requestedBridge ?? "HEV")

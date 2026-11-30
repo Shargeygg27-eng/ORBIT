@@ -36,6 +36,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var observationEpisode = UUID()
     private var activeProfileRevision: String?
     private var activePolicyRevision: String?
+    private var failedEngines: Set<OrbitNetworkSettings.Engine> = []
+    private var lastEngineRecovery: String?
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         guard let profile = options?["serverLink"] as? String,
@@ -69,6 +71,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             self.memoryPeak = nil
             self.bridgeFallbackReason = nil
             self.localProxyPort = nil
+            self.failedEngines.removeAll()
+            self.lastEngineRecovery = nil
             self.generation += 1
             let session = self.generation
             self.pendingStart = completionHandler
@@ -110,15 +114,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func startBridge(profile: String, network: OrbitNetworkSettings) throws {
         guard !bridgeUnsafeToReplace else { throw TunnelFailure.busy }
         let port: Int
-        do { port = try engine.start(profile: profile, settings: network) }
+        do { port = try engine.start(profile: profile, settings: network, avoiding: failedEngines) }
         catch {
             try? engine.stop()
             guard OrbitGeoStore.shared.rollback() else { throw error }
-            do { port = try engine.start(profile: profile, settings: network) }
+            do { port = try engine.start(profile: profile, settings: network, avoiding: failedEngines) }
             catch {
                 try? engine.stop()
                 guard OrbitGeoStore.shared.rollback() else { throw error }
-                port = try engine.start(profile: profile, settings: network)
+                port = try engine.start(profile: profile, settings: network, avoiding: failedEngines)
             }
         }
         localProxyPort = port
@@ -306,6 +310,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             status.geoUpdatePending = OrbitGeoStore.shared.pending
             status.activeEngine = self.engine.activeName
             status.controllerVersion = "Rust · ABI 1"
+            status.lastEngineRecovery = self.lastEngineRecovery
             status.smartRouting = network.effectiveSmartRouting
             status.strictProtection = network.effectiveStrictProtection
             status.failClosed = self.failClosed
@@ -332,10 +337,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         timer.setEventHandler { [weak self] in
             guard let self, !self.recovering, self.bridge != nil else { return }
             self.sampleMemory()
-            if self.bridge?.isConnected != true || !self.engine.running() {
+            let engineRunning = self.engine.running()
+            if self.bridge?.isConnected != true || !engineRunning {
+                if !engineRunning, self.activeNetwork?.effectiveEngine == .automatic, let choice = self.engine.activeChoice {
+                    self.failedEngines.insert(choice)
+                    self.lastEngineRecovery = choice.title + ": локальное ядро недоступно"
+                }
                 if !self.tryRuntimeBridgeFallback() { self.beginRecovery(TunnelFailure.bridgeDisconnected) }
             } else if let since = self.healthySince, Date().timeIntervalSince(since) >= 60 {
                 self.recovery.reset()
+                self.failedEngines.removeAll()
             }
         }
         watchdog = timer

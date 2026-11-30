@@ -53,9 +53,8 @@ struct OrbitTransportView: View {
                 DispatchQueue.global(qos: .utility).async {
                     do {
                         let api = XrayV3API()
-                        let input = try OrbitProfile.coreInput(link)
-                        let json = input.hasPrefix("{") ? input : try api.convertShareLinks(input)
-                        guard let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { continuation.resume(returning: false); return }
+                        try OrbitConfigEngine.validateSelection(link, settings: snapshot)
+                        let root = try OrbitConfigEngine.outbound(link, convert: api.convertShareLinks)
                         let config = try snapshot.config(root, port: api.freePort())
                         let bytes = try JSONSerialization.data(withJSONObject: config)
                         try api.validate(json: String(decoding: bytes, as: UTF8.self))

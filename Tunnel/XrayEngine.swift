@@ -16,9 +16,7 @@ final class XrayEngine: ProxyEngine {
     func start(profile: String, settings: OrbitNetworkSettings) throws -> Int {
         guard !started else { throw TunnelFailure.busy }
         guard XrayV3API.setAssetDirectory(OrbitGeoStore.shared.assetDirectory.path) else { throw TunnelFailure.invalidConfig }
-        let input = try OrbitProfile.coreInput(profile)
-        let converted = input.hasPrefix("{") ? input : try api.convertShareLinks(input)
-        guard let original = try JSONSerialization.jsonObject(with: Data(converted.utf8)) as? [String: Any] else { throw TunnelFailure.invalidConfig }
+        let original = try OrbitConfigEngine.outbound(profile, convert: api.convertShareLinks)
         let port = try api.freePort()
         let root = try settings.config(original, port: port)
         let json = String(decoding: try JSONSerialization.data(withJSONObject: root), as: UTF8.self)

@@ -12,7 +12,7 @@ final class FerrumEngine: ProxyEngine {
         guard core == nil else { throw TunnelFailure.busy }
         // The Go-specific DNS hijacker must never be silently replaced.
         guard settings.effectiveDNSMode == .plain else { throw TunnelFailure.invalidConfig }
-        let input = try OrbitProfile.coreInput(profile)
+        let input = try OrbitConfigEngine.canonical(profile)
         let converted: String
         if input.hasPrefix("{") { converted = input }
         else {
@@ -29,13 +29,14 @@ final class FerrumEngine: ProxyEngine {
             }
             if let format, let imported = try? XrayProfileImporter.profile(from: input, format: format) {
                 guard let root = try JSONSerialization.jsonObject(with: Data(imported.configJSON.utf8)) as? [String: Any],
-                      let out = root["outbounds"] as? [[String: Any]],
-                      let proxy = out.first(where: { !["freedom","direct","blackhole","dns"].contains($0["protocol"] as? String ?? "") })
+                      let out = root["outbounds"] as? [[String: Any]]
                 else { throw TunnelFailure.invalidConfig }
+                let proxies = out.filter { !["freedom","direct","blackhole","dns"].contains($0["protocol"] as? String ?? "") }
+                guard proxies.count == 1, let proxy = proxies.first else { throw TunnelFailure.invalidConfig }
                 converted = String(decoding: try JSONSerialization.data(withJSONObject: ["outbounds": [proxy]]), as: UTF8.self)
             } else { converted = try api.convertShareLinks(input) }
         }
-        guard let original = try JSONSerialization.jsonObject(with: Data(converted.utf8)) as? [String: Any] else { throw TunnelFailure.invalidConfig }
+        let original = try OrbitConfigEngine.singleOutboundJSON(converted)
         let port = try api.freePort()
         var config = try settings.config(original, port: port)
         // Keep captured DNS requests routed through the proxy as on Xray.
@@ -63,10 +64,19 @@ final class OrbitEngineSelector: ProxyEngine {
     private let xray = XrayEngine()
     private var active: ProxyEngine?
     private var poisoned = false
-    var activeName: String? { if let native = active as? OrbitNativeEngine { return native.choice.title }; return active is FerrumEngine ? "Ferrum" : active is XrayEngine ? "Xray" : nil }
+    var activeChoice: OrbitNetworkSettings.Engine? {
+        if let native = active as? OrbitNativeEngine { return native.choice }
+        if active is FerrumEngine { return .ferrum }
+        if active is XrayEngine { return .xray }
+        return nil
+    }
+    var activeName: String? { activeChoice?.title }
     func start(profile: String, settings: OrbitNetworkSettings) throws -> Int {
+        try start(profile: profile, settings: settings, avoiding: [])
+    }
+    func start(profile: String, settings: OrbitNetworkSettings, avoiding: Set<OrbitNetworkSettings.Engine>) throws -> Int {
         guard active == nil, !poisoned else { throw TunnelFailure.busy }
-        let candidates = try OrbitRustController.plan(profile: profile, settings: settings)
+        let candidates = try OrbitRustController.plan(profile: profile, settings: settings, avoiding: avoiding)
         var last: Error = TunnelFailure.invalidConfig
         for choice in candidates {
             let candidate: ProxyEngine
