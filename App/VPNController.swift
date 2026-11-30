@@ -14,8 +14,14 @@ import Combine
     @Published private(set) var dashboardChecking = false
     @Published private(set) var telemetryError = ""
     @Published private(set) var statusTelemetryError = ""
-    private var dashboardRequest = UUID()
-    private var statusRequest = UUID()
+    @Published private(set) var ipcDetail = "Не проверено"
+    private var telemetryRequest = UUID()
+    private var helloRequest = UUID()
+    private var helloChecking = false
+    private var lastTelemetryRequest = Date.distantPast
+    private var lastRebind = Date.distantPast
+    private var rebinding = false
+    private var nilReplies = 0
     private var toggling = false
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
@@ -34,10 +40,21 @@ import Combine
     func load() async throws {
         let managers = try await NETunnelProviderManager.loadAllFromPreferences()
         let providerID = try providerIdentifier()
-        manager = managers.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID } ?? NETunnelProviderManager()
+        manager = preferredManager(managers, providerID: providerID) ?? NETunnelProviderManager()
         status = manager?.connection.status ?? .invalid
         systemStrictConfigured = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks
         observeConnection()
+    }
+    private func preferredManager(_ managers: [NETunnelProviderManager], providerID: String) -> NETunnelProviderManager? {
+        let matching = managers.filter { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID }
+        return matching.first { $0.connection.status == .connected || $0.connection.status == .reasserting }
+            ?? matching.first { $0.connection.status == .connecting }
+            ?? matching.first { $0.isEnabled } ?? matching.first
+    }
+    private func invalidateTelemetry() {
+        telemetryRequest = UUID(); helloRequest = UUID(); helloChecking = false
+        checkingStatus = false; dashboardChecking = false; tunnelStatus = nil; dashboardTelemetry = nil
+        lastTelemetryRequest = .distantPast
     }
     private func observeConnection() {
         if let observer = observer { NotificationCenter.default.removeObserver(observer) }
@@ -46,8 +63,8 @@ import Combine
                 self?.status = self?.manager?.connection.status ?? .invalid
                 self?.checkGeoSchedule()
                 if let self, ![.connected, .reasserting].contains(self.status) {
-                    self.statusRequest = UUID(); self.checkingStatus = false; self.tunnelStatus = nil; self.statusTelemetryError = ""
-                    self.dashboardRequest = UUID(); self.dashboardChecking = false; self.dashboardTelemetry = nil; self.telemetryError = ""
+                    self.invalidateTelemetry(); self.statusTelemetryError = ""; self.telemetryError = ""
+                    self.ipcDetail = "Нет активного туннеля"; self.nilReplies = 0
                 }
             }
         }
@@ -129,58 +146,118 @@ import Combine
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15) { once.finish(.failure(OrbitGeoError.refused)) }
         }
     }
-    func refreshTunnelStatus() {
-        guard let session = manager?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
-            statusRequest = UUID(); checkingStatus = false; tunnelStatus = nil; return
+    func refreshTunnelStatus() { refreshTelemetry() }
+    func refreshDashboardTelemetry() { refreshTelemetry() }
+    func refreshTelemetry() {
+        guard !rebinding else { return }
+        guard let session = manager?.connection as? NETunnelProviderSession,
+              [.connected, .reasserting].contains(session.status) else {
+            invalidateTelemetry(); return
         }
-        guard !checkingStatus else { return }
-        let requestID = UUID()
-        statusRequest = requestID
-        checkingStatus = true
+        guard !checkingStatus, Date().timeIntervalSince(lastTelemetryRequest) >= 1 else { return }
+        lastTelemetryRequest = Date()
+        let id = UUID(); telemetryRequest = id
+        checkingStatus = true; dashboardChecking = true
         do {
-            try session.sendProviderMessage(OrbitTunnelStatus.request) { [weak self] data in
+            try session.sendProviderMessage(OrbitTelemetryEnvelope.request) { [weak self] data in
                 Task { @MainActor in
-                    guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
-                    self.checkingStatus = false
-                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current) else { self.tunnelStatus = nil; return }
-                    guard let data else { self.tunnelStatus = nil; self.statusTelemetryError = "Расширение не вернуло состояние движка"; return }
-                    do { self.tunnelStatus = try JSONDecoder().decode(OrbitTunnelStatus.self, from: data); self.statusTelemetryError = "" }
-                    catch { self.tunnelStatus = nil; self.statusTelemetryError = "Не удалось прочитать состояние движка" }
+                    guard let self, self.telemetryRequest == id, self.checkingStatus else { return }
+                    self.checkingStatus = false; self.dashboardChecking = false
+                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current) else { self.invalidateTelemetry(); return }
+                    guard let data else {
+                        self.telemetryFailure("IPC: пустой ответ", detail: "snapshot: nil")
+                        self.nilReplies += 1
+                        self.probeIPC()
+                        if self.nilReplies >= 2 { self.rebindActiveManager() }
+                        return
+                    }
+                    do {
+                        let reply = try JSONDecoder().decode(OrbitTelemetryEnvelope.self, from: data)
+                        let provider = try self.providerIdentifier()
+                        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+                        guard reply.identity.matches(build: build, provider: provider) else {
+                            self.telemetryFailure("Несовместимая версия расширения", detail: "IPC identity mismatch"); return
+                        }
+                        self.nilReplies = 0
+                        self.ipcDetail = "IPC v2 · Build " + reply.identity.build + " · " + reply.code
+                        guard reply.coherent(), let info = reply.status, let dashboard = reply.dashboard else {
+                            self.telemetryFailure(reply.code == "ready" ? "Снимок устарел или не согласован" : "Расширение: " + reply.code, detail: self.ipcDetail)
+                            return
+                        }
+                        self.tunnelStatus = info; self.dashboardTelemetry = dashboard
+                        self.statusTelemetryError = ""; self.telemetryError = ""
+                    } catch {
+                        self.telemetryFailure("Неверный формат телеметрии", detail: "snapshot decode: " + String((error as NSError).code))
+                        self.probeIPC()
+                    }
                 }
             }
-        } catch { checkingStatus = false; tunnelStatus = nil; statusTelemetryError = "Не удалось запросить состояние движка" }
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 10_000_000_000)
-            guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
-            self.checkingStatus = false
-            self.tunnelStatus = nil
-            self.statusTelemetryError = "Истекло время ожидания состояния движка"
+        } catch {
+            checkingStatus = false; dashboardChecking = false
+            let e = error as NSError
+            telemetryFailure("Не удалось отправить запрос расширению", detail: "sendProviderMessage: " + e.domain + " / " + String(e.code))
+            rebindActiveManager()
         }
-    }
-    func refreshDashboardTelemetry() {
-        guard let session = manager?.connection as? NETunnelProviderSession, [.connected, .reasserting].contains(session.status) else {
-            dashboardRequest = UUID(); dashboardChecking = false; dashboardTelemetry = nil; return
-        }
-        guard !dashboardChecking else { return }
-        let id = UUID(); dashboardRequest = id; dashboardChecking = true
-        do {
-            try session.sendProviderMessage(OrbitDashboardTelemetry.request) { [weak self] data in
-                Task { @MainActor in
-                    guard let self, self.dashboardRequest == id, self.dashboardChecking else { return }
-                    self.dashboardChecking = false
-                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current) else { return }
-                    guard let data else { self.dashboardTelemetry = nil; self.telemetryError = "Расширение вернуло пустой ответ"; return }
-                    do { self.dashboardTelemetry = try JSONDecoder().decode(OrbitDashboardTelemetry.self, from: data); self.telemetryError = "" }
-                    catch { self.dashboardTelemetry = nil; self.telemetryError = "Несовместимый формат телеметрии" }
-                }
-            }
-        } catch { dashboardChecking = false; dashboardTelemetry = nil; telemetryError = "Не удалось отправить запрос расширению" }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 8_000_000_000)
-            guard let self, self.dashboardRequest == id, self.dashboardChecking else { return }
-            self.dashboardChecking = false
-            self.dashboardTelemetry = nil
-            self.telemetryError = "Расширение не ответило за 8 секунд"
+            guard let self, self.telemetryRequest == id, self.checkingStatus else { return }
+            self.checkingStatus = false; self.dashboardChecking = false
+            self.telemetryFailure("Расширение не ответило за 8 секунд", detail: "snapshot timeout")
+            self.probeIPC(); self.rebindActiveManager()
+        }
+    }
+    private func telemetryFailure(_ text: String, detail: String) {
+        tunnelStatus = nil; dashboardTelemetry = nil
+        statusTelemetryError = text; telemetryError = text; ipcDetail = detail
+    }
+    private func probeIPC() {
+        guard !helloChecking, let session = manager?.connection as? NETunnelProviderSession,
+              [.connected, .reasserting].contains(session.status) else { return }
+        let id = UUID(); helloRequest = id; helloChecking = true
+        do {
+            try session.sendProviderMessage(OrbitTelemetryEnvelope.hello) { [weak self] data in
+                Task { @MainActor in
+                    guard let self, self.helloRequest == id, self.helloChecking else { return }
+                    self.helloChecking = false
+                    if let data, let reply = try? JSONDecoder().decode(OrbitIPCIdentity.self, from: data),
+                       let provider = try? self.providerIdentifier() {
+                        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+                        self.ipcDetail = reply.matches(build: build, provider: provider)
+                            ? "HELLO: доставлено · Build " + reply.build : "HELLO: версия / идентификатор не совпадает"
+                    } else { self.ipcDetail = data == nil ? "HELLO: пустой ответ iOS" : "HELLO: неизвестный формат" }
+                }
+            }
+        } catch {
+            helloChecking = false
+            let e = error as NSError
+            ipcDetail = "HELLO: " + e.domain + " / " + String(e.code)
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard let self, self.helloRequest == id, self.helloChecking else { return }
+            self.helloChecking = false; self.ipcDetail = "HELLO: тайм-аут"
+        }
+    }
+    private func rebindActiveManager() {
+        guard !rebinding, !toggling, Date().timeIntervalSince(lastRebind) >= 20 else { return }
+        lastRebind = Date(); rebinding = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.rebinding = false }
+            do {
+                let provider = try self.providerIdentifier()
+                let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+                guard !self.toggling, let active = self.preferredManager(managers, providerID: provider),
+                      [.connected, .reasserting].contains(active.connection.status) else { return }
+                self.manager = active
+                self.status = active.connection.status
+                self.systemStrictConfigured = (active.protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks
+                self.observeConnection()
+                self.lastTelemetryRequest = .distantPast
+            } catch {
+                let e = error as NSError
+                self.ipcDetail = "Перепривязка: " + e.domain + " / " + String(e.code)
+            }
         }
     }
     var label: String {

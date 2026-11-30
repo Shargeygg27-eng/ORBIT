@@ -105,7 +105,7 @@ final class HEVPacketBridge: PacketBridge {
         }
     }
 
-    func write(_ packet: Data) throws {
+    func write(_ packet: Data) throws -> Bool {
         guard let first = packet.first, packet.count <= mtu else { throw TunnelFailure.packetWrite }
         let family: UInt32
         switch first >> 4 {
@@ -121,15 +121,17 @@ final class HEVPacketBridge: PacketBridge {
         let count = framed.withUnsafeBytes { Darwin.send(local, $0.baseAddress, $0.count, 0) }
         // Drop datagrams on bounded queue pressure rather than blocking the VPN
         // lifecycle queue. TCP retransmission handles loss.
-        if count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS) { return }
+        if count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOBUFS) { return false }
         guard count == framed.count else { throw TunnelFailure.packetWrite }
+        return true
     }
 
     private func drain() {
+        lock.lock(); let capacity = mtu + 4; lock.unlock()
+        var buffer = [UInt8](repeating: 0, count: capacity)
         for _ in 0..<64 {
             lock.lock()
             guard active, local >= 0, let output else { lock.unlock(); return }
-            var buffer = [UInt8](repeating: 0, count: mtu + 4)
             let n = buffer.withUnsafeMutableBytes { Darwin.recv(local, $0.baseAddress, $0.count, 0) }
             if n <= 0 { lock.unlock(); return }
             if n >= 5 {

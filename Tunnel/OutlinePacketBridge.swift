@@ -28,11 +28,12 @@ final class OutlinePacketBridge: PacketBridge {
         guard isConnected else { stop(); throw TunnelFailure.bridgeDisconnected }
     }
 
-    func write(_ packet: Data) throws {
+    func write(_ packet: Data) throws -> Bool {
         guard let tunnel, tunnel.isConnected() else { throw TunnelFailure.bridgeDisconnected }
         var written = 0
         try tunnel.write(packet, ret0_: &written)
         guard written == packet.count else { throw TunnelFailure.packetWrite }
+        return true
     }
 
     func stop() {

@@ -64,4 +64,47 @@ struct OrbitDashboardTelemetry: Codable, Equatable {
     var pathAvailable: Bool? = nil
     var probeIntervalSeconds: Int? = nil
     var recoveryReason: String? = nil
+    var memoryError: String? = nil
+}
+
+struct OrbitIPCIdentity: Codable, Equatable {
+    let protocolVersion: Int
+    let build: String
+    let bundle: String
+    static var current: Self {
+        .init(protocolVersion: 2, build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+              bundle: Bundle.main.bundleIdentifier ?? "unknown")
+    }
+    func matches(build: String, provider: String) -> Bool {
+        protocolVersion == 2 && self.build == build && bundle == provider
+    }
+}
+/// Same-generation status and dashboard; no credentials, links or IPs.
+struct OrbitTelemetryEnvelope: Codable {
+    static let request = Data("orbit.snapshot.v2".utf8)
+    static let hello = Data("orbit.hello.v2".utf8)
+    let identity: OrbitIPCIdentity
+    let code: String
+    let status: OrbitTunnelStatus?
+    let dashboard: OrbitDashboardTelemetry?
+    func coherent(now: Date = Date()) -> Bool {
+        guard code == "ready", let status, let dashboard,
+              status.sessionIdentity == dashboard.session, status.activeProfileID == dashboard.profileID,
+              status.recovering == dashboard.recovering, status.sampledAt == dashboard.sampledAt,
+              (0...20).contains(now.timeIntervalSince(status.sampledAt)) else { return false }
+        return true
+    }
+}
+struct OrbitConnectionStamp: Equatable {
+    let session: UUID
+    let profile: UUID?
+    let engine: String?
+    let bridge: String
+    let recovery: Int
+    let recovering: Bool
+    init?(_ status: OrbitTunnelStatus?) {
+        guard let status, let session = status.sessionIdentity else { return nil }
+        self.session = session; profile = status.activeProfileID; engine = status.activeEngine
+        bridge = status.bridge; recovery = status.recoveryCount; recovering = status.recovering
+    }
 }

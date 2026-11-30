@@ -7,7 +7,8 @@ protocol PacketBridge: AnyObject {
     var name: String { get }
     var isConnected: Bool { get }
     func start(port: Int, mtu: Int, output: @escaping (Data) -> Bool) throws
-    func write(_ packet: Data) throws
+    /// True only when the bridge accepted the packet; false means bounded pressure drop.
+    func write(_ packet: Data) throws -> Bool
     func stop()
 }
 

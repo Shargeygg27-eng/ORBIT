@@ -31,6 +31,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var memoryPeak: UInt64?
     private var memoryBaseline: UInt64?
     private var memoryState: OrbitPerformancePolicy.Memory = .unknown
+    private var memoryError: String?
+    private var telemetryTimer: DispatchSourceTimer?
+    private let telemetryCache = OrbitTelemetryCache()
+    private var engineVersion: String?
+    private var lastTelemetrySample = Date.distantPast
     private var recoveryReason: String?
     private var startupMilliseconds: Int?
     private var engineStartupMilliseconds: Int?
@@ -68,6 +73,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         let startupClock = DispatchTime.now().uptimeNanoseconds
+        telemetryCache.invalidate(code: "starting")
         guard let profile = options?["serverLink"] as? String,
               !profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             completionHandler(TunnelFailure.missingProfile)
@@ -138,8 +144,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         self.startWatchdog()
                         self.startPathMonitor()
                         self.startupMilliseconds = self.elapsedMilliseconds(since: startupClock)
-                        self.finishStart(nil)
                         self.startDashboardProbe(profile)
+                        self.publishTelemetry()
+                        self.startTelemetryTimer()
+                        self.finishStart(nil)
                         self.readPackets()
                     } catch {
                         self.stopEngine()
@@ -180,6 +188,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             catch { stopBridge(); throw error }
         }
         if startupMilliseconds == nil { bridgeStartupMilliseconds = elapsedMilliseconds(since: bridgeClock) }
+        engineVersion = engine.version()
+        engineHealth = true
+        engineHealthTime = DispatchTime.now().uptimeNanoseconds
     }
 
     private func attachBridge(_ choice: OrbitNetworkSettings.Bridge, port: Int, mtu: Int) throws {
@@ -218,6 +229,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             try attachBridge(.outline, port: port, mtu: network.mtu)
             observationEpisode = UUID()
             healthySince = Date()
+            publishTelemetry()
             readPackets()
             return true
         } catch {
@@ -227,7 +239,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     @discardableResult private func sampleMemory() -> UInt64? {
-        guard let value = OrbitTunnelMemory.footprint() else { memoryState = .unknown; return nil }
+        let sample = OrbitTunnelMemory.read()
+        memoryError = sample.error
+        guard let value = sample.bytes else { memoryState = .unknown; return nil }
         memoryBaseline = min(memoryBaseline ?? value, value)
         memoryState = OrbitPerformancePolicy.memory(current: value, baseline: memoryBaseline)
         memoryPeak = max(memoryPeak ?? value, value)
@@ -284,6 +298,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         recovering = true
         reasserting = true
         cancelDashboardProbe()
+        telemetryCache.invalidate(code: "recovering")
         healthySince = nil
         generation += 1
         stopBridge()
@@ -319,6 +334,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.reasserting = false
                 self.healthySince = Date()
                 self.startDashboardProbe(candidate)
+                self.publishTelemetry()
                 self.readPackets()
             } catch {
                 self.stopBridge()
@@ -370,73 +386,97 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.dashboardTCPMilliseconds = delay
                 self.dashboardTCPState = delay == nil ? "timeout" : "measured"
                 self.dashboardProbeTask = nil
+                self.publishTelemetry()
             }
         }
     }
 
+    /// Only the lifecycle queue mutates native engines. IPC serves encoded snapshots
+    /// on the caller's queue; no engine calls, disk reads or network I/O in HELLO.
+    private func publishTelemetry() {
+        guard let network = activeNetwork else { telemetryCache.invalidate(code: "inactive"); return }
+        let now = Date()
+        lastTelemetrySample = now
+        let bytes = sampleMemory()
+        let interval = OrbitPerformancePolicy.probeSeconds(constrained: constrained, memory: memoryState)
+        if telemetryCache.recentlyRequested, !recovering, !failClosed, pathAvailable, dashboardProbeTask == nil,
+           now.timeIntervalSince(dashboardProbeAt) >= Double(interval), let profile = activeProfile {
+            startDashboardProbe(profile)
+        }
+        let totals = traffic.snapshot()
+        var reading = OrbitDashboardTelemetry(session: sessionID, sampledAt: now, startedAt: startedAt,
+            profileID: activeProfileID, recovering: recovering, memoryBytes: bytes, peakBytes: memoryPeak,
+            probeID: dashboardProbeID, tcpState: dashboardTCPState, tcpMilliseconds: dashboardTCPMilliseconds,
+            sentBytes: totals.0, receivedBytes: totals.1)
+        reading.memoryState = memoryState
+        reading.memoryBaselineBytes = memoryBaseline
+        reading.pathAvailable = pathAvailable
+        reading.probeIntervalSeconds = interval
+        reading.recoveryReason = recoveryReason
+        reading.memoryError = memoryError
+        var status = OrbitTunnelStatus(version: self.engineVersion, bridge: self.bridge?.name ?? "Не активен",
+            bridgeConnected: self.bridge?.isConnected == true, engineRunning: self.engineHealth,
+            dnsMode: network.effectiveDNSMode.rawValue, quietLogs: network.effectiveQuietLogs,
+            hasDirectRules: network.effectiveSmartRouting || network.rules.contains { $0.enabled && $0.target == .direct },
+            mtu: network.mtu, sampledAt: now, startedAt: self.startedAt,
+            recovering: self.recovering, recoveryCount: self.recoveryCount, lastRecovery: self.lastRecovery,
+            activeProfileID: self.activeProfileID, failoverCount: self.failoverCount, remainingAlternatives: self.alternatives.count)
+        status.geodata = OrbitGeoStore.shared.activeLabel
+        status.geoUpdatePending = OrbitGeoStore.shared.pending
+        status.activeEngine = self.engine.activeName
+        status.controllerVersion = "Rust · ABI 1"
+        status.sessionIdentity = self.sessionID
+        status.startupMilliseconds = self.startupMilliseconds
+        status.engineStartupMilliseconds = self.engineStartupMilliseconds
+        status.bridgeStartupMilliseconds = self.bridgeStartupMilliseconds
+        if network.effectiveDNSMode == .doh {
+            status.dnsFallbackConfigured = (try? network.fallbackDoHEndpoint()) != nil
+            status.dnsTimeoutMs = network.effectiveDoHTimeout
+            status.dnsCacheConfigured = network.effectiveDoHCache
+        }
+        status.lastEngineRecovery = self.lastEngineRecovery
+        status.smartRouting = network.effectiveSmartRouting
+        status.strictProtection = network.effectiveStrictProtection
+        status.failClosed = self.failClosed
+        status.ipv4DefaultRoute = true
+        status.ipv6DefaultRoute = true
+        status.memoryFootprintBytes = bytes
+        status.memorySampledPeakBytes = self.memoryPeak
+        status.requestedBridge = network.effectiveBridge.title
+        status.bridgeFallbackReason = self.bridgeFallbackReason
+        status.profileRevision = self.activeProfileRevision
+        if status.engineRunning, status.bridgeConnected, !self.recovering, !self.failClosed,
+           let since = self.healthySince, status.sampledAt.timeIntervalSince(since) >= 60,
+           let kind = self.observedNetwork, let name = status.activeEngine, let revision = self.activePolicyRevision {
+            status.networkObservation = .init(episode: self.observationEpisode, date: status.sampledAt, network: kind, engine: name, bridge: status.bridge, mtu: status.mtu, policyRevision: revision)
+        }
+
+        telemetryCache.publish(status: status, dashboard: reading)
+    }
+
+    private func startTelemetryTimer() {
+        telemetryTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .seconds(3), repeating: .seconds(3), leeway: .milliseconds(500))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.activeNetwork != nil else { return }
+            let interval: TimeInterval = self.telemetryCache.recentlyRequested && !self.constrained ? 3 : 9
+            if Date().timeIntervalSince(self.lastTelemetrySample) >= interval - 0.5 { self.publishTelemetry() }
+        }
+        telemetryTimer = timer
+        timer.resume()
+    }
+
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
-        queue.async {
-            if messageData == OrbitDashboardTelemetry.request {
-                guard self.activeNetwork != nil else { completionHandler?(nil); return }
-                let bytes = self.sampleMemory()
-                let interval = OrbitPerformancePolicy.probeSeconds(constrained: self.constrained, memory: self.memoryState)
-                if !self.recovering, !self.failClosed, self.pathAvailable, self.dashboardProbeTask == nil, Date().timeIntervalSince(self.dashboardProbeAt) >= Double(interval), let profile = self.activeProfile { self.startDashboardProbe(profile) }
-                let totals = self.traffic.snapshot()
-                var reading = OrbitDashboardTelemetry(session: self.sessionID, sampledAt: Date(), startedAt: self.startedAt, profileID: self.activeProfileID, recovering: self.recovering, memoryBytes: bytes, peakBytes: self.memoryPeak, probeID: self.dashboardProbeID, tcpState: self.dashboardTCPState, tcpMilliseconds: self.dashboardTCPMilliseconds, sentBytes: totals.0, receivedBytes: totals.1)
-                reading.memoryState = self.memoryState
-                reading.memoryBaselineBytes = self.memoryBaseline
-                reading.pathAvailable = self.pathAvailable
-                reading.probeIntervalSeconds = interval
-                reading.recoveryReason = self.recoveryReason
-                completionHandler?(try? JSONEncoder().encode(reading)); return
-            }
-            if messageData.starts(with: OrbitGeoCommand.prefix) {
+        if messageData.starts(with: OrbitGeoCommand.prefix) {
+            queue.async {
                 guard self.activeNetwork != nil, !self.recovering, !self.failClosed else { completionHandler?(Data([0])); return }
                 do { try OrbitGeoStore.shared.receive(OrbitGeoCommand.decode(messageData)); completionHandler?(Data([1])) }
                 catch { completionHandler?(Data([0])) }
-                return
             }
-            guard messageData == OrbitTunnelStatus.request, let network = self.activeNetwork else {
-                completionHandler?(nil); return
-            }
-            var status = OrbitTunnelStatus(version: self.engine.version(), bridge: self.bridge?.name ?? "Не активен",
-                bridgeConnected: self.bridge?.isConnected == true, engineRunning: self.checkEngineHealth(),
-                dnsMode: network.effectiveDNSMode.rawValue, quietLogs: network.effectiveQuietLogs,
-                hasDirectRules: network.effectiveSmartRouting || network.rules.contains { $0.enabled && $0.target == .direct },
-                mtu: network.mtu, sampledAt: Date(), startedAt: self.startedAt,
-                recovering: self.recovering, recoveryCount: self.recoveryCount, lastRecovery: self.lastRecovery,
-                activeProfileID: self.activeProfileID, failoverCount: self.failoverCount, remainingAlternatives: self.alternatives.count)
-            status.geodata = OrbitGeoStore.shared.activeLabel
-            status.geoUpdatePending = OrbitGeoStore.shared.pending
-            status.activeEngine = self.engine.activeName
-            status.controllerVersion = "Rust · ABI 1"
-            status.sessionIdentity = self.sessionID
-            status.startupMilliseconds = self.startupMilliseconds
-            status.engineStartupMilliseconds = self.engineStartupMilliseconds
-            status.bridgeStartupMilliseconds = self.bridgeStartupMilliseconds
-            if network.effectiveDNSMode == .doh {
-                status.dnsFallbackConfigured = (try? network.fallbackDoHEndpoint()) != nil
-                status.dnsTimeoutMs = network.effectiveDoHTimeout
-                status.dnsCacheConfigured = network.effectiveDoHCache
-            }
-            status.lastEngineRecovery = self.lastEngineRecovery
-            status.smartRouting = network.effectiveSmartRouting
-            status.strictProtection = network.effectiveStrictProtection
-            status.failClosed = self.failClosed
-            status.ipv4DefaultRoute = true
-            status.ipv6DefaultRoute = true
-            status.memoryFootprintBytes = self.sampleMemory()
-            status.memorySampledPeakBytes = self.memoryPeak
-            status.requestedBridge = network.effectiveBridge.title
-            status.bridgeFallbackReason = self.bridgeFallbackReason
-            status.profileRevision = self.activeProfileRevision
-            if status.engineRunning, status.bridgeConnected, !self.recovering, !self.failClosed,
-               let since = self.healthySince, status.sampledAt.timeIntervalSince(since) >= 60,
-               let kind = self.observedNetwork, let name = status.activeEngine, let revision = self.activePolicyRevision {
-                status.networkObservation = .init(episode: self.observationEpisode, date: status.sampledAt, network: kind, engine: name, bridge: status.bridge, mtu: status.mtu, policyRevision: revision)
-            }
-            completionHandler?(try? JSONEncoder().encode(status))
+            return
         }
+        completionHandler?(telemetryCache.reply(to: messageData))
     }
 
     private func startWatchdog() {
@@ -445,7 +485,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         timer.schedule(deadline: .now() + .seconds(10), repeating: .seconds(10), leeway: .seconds(2))
         timer.setEventHandler { [weak self] in
             guard let self, !self.recovering, self.bridge != nil else { return }
-            self.sampleMemory()
             let engineRunning = self.checkEngineHealth(force: true)
             if self.bridge?.isConnected != true || !engineRunning {
                 if !engineRunning, self.activeNetwork?.effectiveEngine == .automatic, let choice = self.engine.activeChoice {
@@ -457,6 +496,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.recovery.reset()
                 self.failedEngines.removeAll()
             }
+            self.publishTelemetry()
         }
         watchdog = timer
         timer.resume()
@@ -484,7 +524,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 guard let bridge = self.bridge else { return }
                 do {
                     var sent = 0
-                    for packet in packets { try bridge.write(packet); sent += packet.count }
+                    for packet in packets { if try bridge.write(packet) { sent += packet.count } }
                     self.traffic.addSent(sent)
                     self.readPackets()
                 } catch { if !self.tryRuntimeBridgeFallback() { self.beginRecovery(TunnelFailure.packetWrite) } }
@@ -505,6 +545,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             recoveryTask?.cancel()
             recoveryTask = nil
             stopBridge()
+            publishTelemetry()
             readPackets()
             return
         }
@@ -513,6 +554,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func stopEngine() {
+        telemetryTimer?.cancel(); telemetryTimer = nil
+        telemetryCache.invalidate(code: "inactive")
         cancelDashboardProbe()
         watchdog?.cancel()
         watchdog = nil
@@ -541,7 +584,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         if let hev = bridge as? HEVPacketBridge, !hev.safeToReplace { bridgeUnsafeToReplace = true }
         bridge = nil
         localProxyPort = nil
-        engineHealth = false; engineHealthTime = 0
+        engineHealth = false; engineHealthTime = 0; engineVersion = nil
         try? engine.stop()
     }
 
@@ -565,4 +608,42 @@ private final class OrbitTunnelTrafficMeter: @unchecked Sendable {
     func addSent(_ bytes: Int) { lock.lock(); sent &+= UInt64(max(0, bytes)); lock.unlock() }
     func addReceived(_ bytes: Int) { lock.lock(); received &+= UInt64(max(0, bytes)); lock.unlock() }
     func snapshot() -> (UInt64, UInt64) { lock.lock(); defer { lock.unlock() }; return (sent, received) }
+}
+
+private final class OrbitTelemetryCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private let identity = OrbitIPCIdentity.current
+    private var snapshot: Data?
+    private var statusData: Data?
+    private var dashboardData: Data?
+    private var code = "inactive"
+    private var lastRequest = Date.distantPast
+    var recentlyRequested: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return Date().timeIntervalSince(lastRequest) < 30
+    }
+    func invalidate(code: String) {
+        lock.lock(); defer { lock.unlock() }
+        self.code = code; snapshot = nil; statusData = nil; dashboardData = nil
+    }
+    func publish(status: OrbitTunnelStatus, dashboard: OrbitDashboardTelemetry) {
+        let encoder = JSONEncoder()
+        let envelope = OrbitTelemetryEnvelope(identity: identity, code: "ready", status: status, dashboard: dashboard)
+        let a = try? encoder.encode(status), b = try? encoder.encode(dashboard), c = try? encoder.encode(envelope)
+        lock.lock(); defer { lock.unlock() }
+        guard let a, let b, let c else {
+            code = "encode_error"; snapshot = nil; statusData = nil; dashboardData = nil; return
+        }
+        code = "ready"; statusData = a; dashboardData = b; snapshot = c
+    }
+    func reply(to request: Data) -> Data? {
+        lock.lock(); defer { lock.unlock() }
+        lastRequest = Date()
+        if request == OrbitTelemetryEnvelope.hello { return try? JSONEncoder().encode(identity) }
+        if request == OrbitTunnelStatus.request { return statusData }
+        if request == OrbitDashboardTelemetry.request { return dashboardData }
+        if request == OrbitTelemetryEnvelope.request, let snapshot { return snapshot }
+        let replyCode = request == OrbitTelemetryEnvelope.request ? code : "unknown_command"
+        return try? JSONEncoder().encode(OrbitTelemetryEnvelope(identity: identity, code: replyCode, status: nil, dashboard: nil))
+    }
 }
