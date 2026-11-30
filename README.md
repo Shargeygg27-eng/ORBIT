@@ -34,3 +34,7 @@ All four native engines in the same project, Go cores bound in one framework. Na
 
 ## Liquid Glass / 60 FPS UI
 Based directly on successful Unified build 8. Keeps NASA day/night and cloud textures, SceneKit rotation, actual server data, all four engine adapters, geodata/DNS and existing protection. Replaces dashboard chrome with centered glass power button (no caption beneath), expandable bottom locations panel with blur, configuration entry and grouped settings with direct functional destinations. Provider configuration opens its matching StealthSurf editor where available; generic profiles open transport settings. Native interactive glass controls on iOS 26+, material fallback on iOS 17–25. The procedural startup animation and globe target 60 FPS, reduce glyph preparation and multisampling cost, retain motion/low-power accommodations; actual device performance is not measured. Intelligence is an on-device rule-based chat, expanded for routing/engine guidance and chat UI, not a hosted LLM. No binary upload until licensing resolved; CI build verification only.
+
+
+## License and unsigned test builds
+ORBIT-owned code on this branch is GPL-3.0-only. See LICENSE and THIRD_PARTY_NOTICES.md for upstream licenses and source locations. Download the matching Source and IPA artifacts from the same GitHub Actions run. Third-party components and artwork keep their original terms. Signed-device operation and distribution-specific license obligations are not independently certified.

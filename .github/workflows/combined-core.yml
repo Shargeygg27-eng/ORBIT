@@ -45,8 +45,11 @@ jobs:
         id: core-cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/OrbitCore.xcframework
-          key: orbitcore-ios-arm64-v26.11.9-outline-v1.15.2-go1.27.3-${{ steps.xcode.outputs.version }}-mixin3-unified-v1
+          path: |
+            ${{ runner.temp }}/OrbitCore.xcframework
+            ${{ runner.temp }}/OrbitCore-source.tar.gz
+            ${{ runner.temp }}/OrbitCore-notices
+          key: orbitcore-ios-arm64-v26.11.9-outline-v1.15.2-go1.27.3-${{ steps.xcode.outputs.version }}-mixin3-unified-source-v2
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -78,6 +81,10 @@ jobs:
         run: |
           go test -v -tags with_quic,with_utls -count=1 -timeout 120s ./orbitextra
           gomobile bind -target=ios/arm64 -iosversion=17.0 -tags=with_quic,with_utls -ldflags='-s -w' -o "$RUNNER_TEMP/OrbitCore.xcframework" ./client/go/outline/platerrors ./client/go/outline/tun2socks ./client/go/outline github.com/xtls/libxray ./orbitextra
+      - name: Capture corresponding Go source and license notices
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        run: |
+          bash orbit-source/CoreBuild/capture-core-source.sh
       - name: Inspect exported interfaces
         run: |
           set -e
@@ -86,7 +93,7 @@ jobs:
           find "$ROOT" -name '*.h' -exec sh -c 'echo "=== $1 ==="; cat "$1"' _ {} \;
           find "$ROOT" -name module.modulemap -exec cat {} \;
           find "$ROOT" -type f -name OrbitCore -exec file {} \;
-      # No public combined binary until GPL distribution obligations are resolved.
+      # Binary artifacts are published only after the matching source archive is uploaded.
 
       - uses: actions/checkout@v4
         with:
@@ -103,7 +110,6 @@ jobs:
           path: ${{ runner.temp }}/hev-ios-bundle
           key: hev-ios-arm64-2.20.0-${{ steps.xcode.outputs.version }}-v1
       - uses: actions/checkout@v4
-        if: steps.hev-cache.outputs.cache-hit != 'true'
         with:
           repository: heiher/hev-socks5-tunnel
           ref: 2.20.0
@@ -237,9 +243,32 @@ jobs:
             cp "$RUNNER_TEMP/orbit-geo/"{geoip.dat,geosite.dat,orbit-geo-catalog.json} "$DEST/"
           done
           ditto "$RUNNER_TEMP/hev-ios-bundle/licenses" "Payload/ORBIT.app/HEV-Licenses"
+          mkdir -p Payload/ORBIT.app/LicenseNotices
+          cp LICENSE THIRD_PARTY_NOTICES.md Payload/ORBIT.app/LicenseNotices/
+          ditto "$RUNNER_TEMP/OrbitCore-notices" Payload/ORBIT.app/LicenseNotices/Go
           python3 CoreBuild/resource_manifest.py Payload/ORBIT.app
           /usr/bin/zip -qry ORBIT-Singularity-1.0.0.ipa Payload
           python3 CoreBuild/verify_ipa.py ORBIT-Singularity-1.0.0.ipa
           shasum -a 256 ORBIT-Singularity-1.0.0.ipa > ORBIT-Singularity-1.0.0.ipa.sha256
-      - name: Combined IPA verification only
-        run: echo 'Verified locally on CI; distribution disabled pending licensing review.'
+      - name: Assemble matching source archive
+        run: |
+          bash orbit-source/CoreBuild/package-corresponding-source.sh
+      - name: Upload corresponding source
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORBIT-Singularity-1.0.0-Source
+          path: orbit-app/ORBIT-Singularity-1.0.0-source.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Upload verified unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORBIT-Singularity-1.0.0-IPA
+          path: |
+            orbit-app/ORBIT-Singularity-1.0.0.ipa
+            orbit-app/ORBIT-Singularity-1.0.0.ipa.sha256
+            orbit-app/THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
