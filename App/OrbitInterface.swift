@@ -1,5 +1,25 @@
 import SwiftUI
 
+private struct OrbitSettingsGlassKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    var orbitSettingsGlass: Bool {
+        get { self[OrbitSettingsGlassKey.self] }
+        set { self[OrbitSettingsGlassKey.self] = newValue }
+    }
+}
+
+struct OrbitSettingsBackdrop: View {
+    var body: some View {
+        ZStack {
+            Color.black
+            LinearGradient(colors: [Color(white: 0.095), .black, Color(white: 0.035)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [.white.opacity(0.055), .clear], center: .top, startRadius: 8, endRadius: 300)
+        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 struct OrbitTapStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.contentShape(Rectangle()).opacity(configuration.isPressed ? 0.65 : 1)
@@ -7,22 +27,25 @@ struct OrbitTapStyle: ButtonStyle {
 }
 struct OrbitClearSurface: ViewModifier {
     @Environment(\.orbitAppearance) private var appearance
+    @Environment(\.orbitSettingsGlass) private var settingsGlass
     var radius: CGFloat
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return content.background(shape.fill(Color.white.opacity(0.022)))
-            .overlay { shape.strokeBorder(LinearGradient(colors: [appearance.theme.edge.opacity(0.42), .white.opacity(0.07), appearance.theme.edge.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8).allowsHitTesting(false) }
+        let edge = settingsGlass ? Color.white : appearance.theme.edge
+        return content.background(shape.fill(Color.white.opacity(settingsGlass ? 0.045 : 0.022)))
+            .overlay { shape.strokeBorder(LinearGradient(colors: [edge.opacity(settingsGlass ? 0.52 : 0.42), .white.opacity(0.07), edge.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8).allowsHitTesting(false) }
             .contentShape(shape)
     }
 }
 struct OrbitToggleStyle: ToggleStyle {
+    @Environment(\.orbitSettingsGlass) private var settingsGlass
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 12) {
                 configuration.label
                 Spacer(minLength: 8)
-                Capsule().fill(configuration.isOn ? Color.purple.opacity(0.34) : Color.white.opacity(0.025))
-                    .overlay(Capsule().strokeBorder(Color(red: 0.77, green: 0.66, blue: 0.93).opacity(configuration.isOn ? 0.85 : 0.30), lineWidth: 0.8))
+                Capsule().fill(configuration.isOn ? (settingsGlass ? Color(red: 0.81, green: 0.12, blue: 0.16) : Color.purple.opacity(0.34)) : Color.white.opacity(0.045))
+                    .overlay(Capsule().strokeBorder((settingsGlass ? Color.white : Color(red: 0.77, green: 0.66, blue: 0.93)).opacity(configuration.isOn ? 0.6 : 0.30), lineWidth: 0.8))
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) { Circle().fill(configuration.isOn ? Color.white : .gray).frame(width: 17, height: 17).padding(4) }
                     .frame(width: 43, height: 25)
             }.frame(minHeight: 44).contentShape(Rectangle())
@@ -35,8 +58,8 @@ struct OrbitPageChrome: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.orbitAppearance) private var appearance
     func body(content: Content) -> some View {
-        content.scrollIndicators(.hidden).scrollContentBackground(.hidden).background { OrbitSpaceBackground() }
-            .foregroundStyle(.white).tint(appearance.theme.edge).toggleStyle(OrbitToggleStyle())
+        content.scrollIndicators(.hidden).scrollContentBackground(.hidden).background { OrbitSettingsBackdrop() }
+            .foregroundStyle(.white).tint(.white).toggleStyle(OrbitToggleStyle())
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 HStack(spacing: 13) {
@@ -44,19 +67,20 @@ struct OrbitPageChrome: ViewModifier {
                         Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44).orbitPanel(22)
                     }.buttonStyle(OrbitTapStyle()).accessibilityLabel("Назад")
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("O R B I T").font(.system(size: 9, weight: .medium)).foregroundStyle(appearance.theme.edge)
-                        Text(title).font(.system(size: 19, weight: .light)).fixedSize(horizontal: false, vertical: true)
+                        Text("O R B I T").font(.system(size: 9, weight: .medium)).foregroundStyle(.white.opacity(0.55))
+                        Text(title).font(.system(size: 22, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                 }.padding(.horizontal, 18).padding(.vertical, 9).background(Color.black.opacity(0.12))
             }
+            .environment(\.orbitSettingsGlass, true)
     }
 }
 extension View {
     func orbitPanel(_ radius: CGFloat = 18) -> some View { modifier(OrbitClearSurface(radius: radius)) }
     func orbitPage(_ title: String, onBack: (() -> Void)? = nil) -> some View { modifier(OrbitPageChrome(title: title, onBack: onBack)) }
     func orbitList() -> some View { listStyle(.insetGrouped).scrollIndicators(.hidden).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 46) }
-    func orbitListRows() -> some View { listRowBackground(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.025))).listRowSeparatorTint(Color.white.opacity(0.09)) }
+    func orbitListRows() -> some View { listRowBackground(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.055))).listRowSeparatorTint(Color.white.opacity(0.12)) }
 }
 struct OrbitActionTile: View {
     let title: String

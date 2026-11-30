@@ -29,7 +29,7 @@ struct OrbitEngineView: View {
                     ForEach(OrbitNetworkSettings.Engine.allCases) { item in
                         Button { engine = item } label: {
                             HStack {
-                                Image(systemName: engine == item ? "largecircle.fill.circle" : "circle")
+                                Image(systemName: engine == item ? "largecircle.fill.circle" : "circle").foregroundStyle(engine == item ? Color(red: 0.81, green: 0.12, blue: 0.16) : Color.white.opacity(0.45))
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(item.title)
                                     Text(item == .automatic ? "Ferrum, при ошибке запуска — Xray" : item == .ferrum ? "Rust · экспериментально · обычный DNS" : "Проверенная основа · все прежние режимы DNS").font(.caption).foregroundStyle(.secondary)
@@ -47,7 +47,7 @@ struct OrbitEngineView: View {
                 }.orbitListRows()
                 Section("Сетевой мост") {
                     ForEach(OrbitNetworkSettings.Bridge.allCases) { item in
-                        Button { choice = item } label: { HStack { Image(systemName: "network"); VStack(alignment: .leading) { Text(item.title); Text(item == .hev ? "Экспериментальный" : "Стандартный").font(.caption).foregroundStyle(.secondary) }; Spacer(); Image(systemName: choice == item ? "checkmark.circle.fill" : "circle") }.frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(OrbitTapStyle())
+                        Button { choice = item } label: { HStack { Image(systemName: "network"); VStack(alignment: .leading) { Text(item.title); Text(item == .hev ? "Экспериментальный" : "Стандартный").font(.caption).foregroundStyle(.secondary) }; Spacer(); Image(systemName: choice == item ? "checkmark.circle.fill" : "circle").foregroundStyle(choice == item ? Color(red: 0.81, green: 0.12, blue: 0.16) : Color.white.opacity(0.45)) }.frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(OrbitTapStyle())
                     }
                     Text("Outline остаётся стандартным мостом. HEV встроен экспериментально; проверка на физическом iPhone ещё не выполнена.").font(.caption)
                     Button("Сохранить для следующего подключения") {

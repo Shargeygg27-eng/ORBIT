@@ -69,7 +69,7 @@ struct Dashboard: View {
             let globeHomeCenter = (compact ? CGFloat(3 + 7) : CGFloat(6 + 12)) + 21 + globeHeight / 2
             let introShift = introCenter - globeHomeCenter
             ZStack {
-                OrbitSpaceBackground()
+                if tab == 2 { OrbitSettingsBackdrop() } else { OrbitSpaceBackground() }
                 if introPresented {
                     OrbitBinaryRain(centerY: introCenter, planetRadius: globeHeight * 0.40)
                         .opacity(introHolding ? 1 : 0).allowsHitTesting(false)
@@ -183,7 +183,16 @@ struct Dashboard: View {
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
-                                Text("Настройки").font(.system(size: 27, weight: .light))
+                                Text("Настройки").font(.system(size: 30, weight: .semibold))
+                                HStack(spacing: 13) {
+                                    Image(systemName: "gearshape.2").font(.system(size: 23, weight: .light))
+                                        .frame(width: 48, height: 48).orbitPanel(24)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text("ORBIT Singularity").font(.system(size: 16, weight: .medium))
+                                        Text("Настройте подключение под себя").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
+                                }.padding(13).orbitPanel(24)
                                 sectionTitle("ПЕРСОНАЛИЗАЦИЯ")
                                 VStack(spacing: 0) { quick("ORBIT Studio", "sparkles", appearance.theme.title) { showStudio = true } }.padding(.horizontal, 12).orbitPanel()
                                 sectionTitle("СЕТЕВОЙ КОНТРОЛЬ")
@@ -236,7 +245,7 @@ struct Dashboard: View {
                                     }
                                 }.font(.system(size: 13)).padding(.horizontal, 12).orbitPanel()
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                        }.environment(\.orbitSettingsGlass, true).tint(.white)
                     }
                     HStack(spacing: 2) {
                         nav(0, "house", "Главная")
@@ -364,7 +373,7 @@ struct Dashboard: View {
         }
     }
     private func sectionTitle(_ text: String) -> some View {
-        Text(text).font(.system(size: 10, weight: .medium)).tracking(1.7).foregroundStyle(appearance.theme.edge).padding(.leading, 3)
+        Text(text).font(.system(size: 10, weight: .medium)).tracking(1.7).foregroundStyle(tab == 2 ? Color.white.opacity(0.58) : appearance.theme.edge).padding(.leading, 3)
     }
     private var mapMarkers: [OrbitMapMarker] {
         var seen = Set<String>()
@@ -378,12 +387,12 @@ struct Dashboard: View {
     private func quick(_ title: String, _ symbol: String, _ value: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: symbol).frame(width: 22).foregroundStyle(appearance.theme.edge)
-                Text(title).font(.system(size: 12, weight: .medium))
+                Image(systemName: symbol).font(.system(size: tab == 2 ? 17 : 14, weight: .light)).frame(width: tab == 2 ? 30 : 22).foregroundStyle(tab == 2 ? Color.white : appearance.theme.edge)
+                Text(title).font(.system(size: tab == 2 ? 15 : 12, weight: .medium))
                 Spacer()
-                Text(value).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text(value).font(.system(size: tab == 2 ? 13 : 11)).foregroundStyle(.secondary).lineLimit(1)
                 Image(systemName: "chevron.right").font(.system(size: 9))
-            }.frame(minHeight: 44).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.frame(minHeight: tab == 2 ? 52 : 44).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }
     }
     func iconTile(_ icon: String) -> some View {
@@ -397,8 +406,8 @@ struct Dashboard: View {
     }
     func diagnosticRow(_ name: String, _ value: String, _ icon: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: icon).foregroundStyle(appearance.theme.edge).frame(width: 22)
-            Text(name).font(.system(size: 12, weight: .medium))
+            Image(systemName: icon).foregroundStyle(tab == 2 ? Color.white : appearance.theme.edge).frame(width: 22)
+            Text(name).font(.system(size: tab == 2 ? 14 : 12, weight: .medium))
             Spacer(minLength: 8)
             Text(value).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                 .lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.trailing)

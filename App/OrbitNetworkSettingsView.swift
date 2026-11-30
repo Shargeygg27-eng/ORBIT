@@ -39,8 +39,8 @@ struct OrbitNetworkSettingsView: View {
                     Toggle("Отключить логи Xray", isOn: Binding(get: { draft.effectiveQuietLogs }, set: { draft.quietLogs = $0 }))
                     Text("Логи доступа отключены всегда. При выключении этого параметра ядро может записывать предупреждения в системный журнал.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
-                Section("ORBIT Smart Routing") {
-                    Toggle("Россия напрямую", isOn: Binding(get: { draft.smartRouting ?? true }, set: { draft.smartRouting = $0 }))
+                Section("Умная маршрутизация") {
+                    Toggle("Россия — напрямую", isOn: Binding(get: { draft.smartRouting ?? true }, set: { draft.smartRouting = $0 }))
                         .disabled(draft.effectiveStrictProtection || draft.effectiveDNSMode == .fake)
                     Text(draft.effectiveStrictProtection || draft.effectiveDNSMode == .fake ? "Умная маршрутизация приостановлена: строгий режим или FakeDNS не допускают DIRECT." : "Российские домены и GeoIP RU — напрямую, остальное через VPN. DNS остаётся через прокси. Пользовательские правила имеют приоритет.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()

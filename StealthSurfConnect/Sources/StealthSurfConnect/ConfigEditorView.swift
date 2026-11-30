@@ -23,19 +23,26 @@ struct ConfigEditorView: View {
     @State private var message = ""
     @State private var connection: String?
     var body: some View {
-        ZStack { OrbitBackdrop(); ScrollView { VStack(alignment: .leading, spacing: 20) {
+        ZStack { OrbitBackdrop(); ScrollView { VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Текущая конфигурация").font(.headline)
                 LabeledContent("Протокол", value: config.protocolName)
                 LabeledContent("Локация", value: String(config.location_id))
                 NavigationLink("Маршрутизация и балансировщики") { RoutingView(client: client, config: config) }
             }.padding(18).orbitGlass()
-            Picker("Раздел", selection: $tab) {
-                Text("Основные").tag("Основные"); Text("Дополнительно").tag("Дополнительно"); Text("JSON").tag("JSON")
-            }.pickerStyle(.segmented)
+            HStack(spacing: 5) {
+                ForEach(["Основные", "Дополнительно", "JSON"], id: \.self) { item in
+                    Button { withAnimation(.easeInOut(duration: 0.18)) { tab = item } } label: {
+                        Text(item).font(.system(size: 12, weight: .medium))
+                            .frame(maxWidth: .infinity).frame(minHeight: 43)
+                            .background(tab == item ? Color.white.opacity(0.13) : Color.clear, in: Capsule())
+                            .overlay(Capsule().strokeBorder(.white.opacity(tab == item ? 0.48 : 0.09), lineWidth: 0.8))
+                    }.buttonStyle(OrbitConnectTap()).accessibilityAddTraits(tab == item ? .isSelected : [])
+                }
+            }.padding(4).orbitGlass()
             if draft != nil && tab != "JSON" {
                 if tab == "Основные" { VStack(alignment: .leading, spacing: 16) {
-                    Label("Подключение", systemImage: "network").font(.headline)
+                    Label("Подключение", systemImage: "network").font(.system(size: 16, weight: .semibold))
                     Picker("Протокол", selection: $proto) {
                         ForEach(SettingsDraft.protocols, id: \.self) { Text($0).tag($0) }
                     }
@@ -52,7 +59,7 @@ struct ConfigEditorView: View {
                     }.pickerStyle(.menu)
                 }.padding(16).frame(maxWidth: .infinity, alignment: .leading).orbitGlass() }
                 if tab == "Дополнительно" { VStack(alignment: .leading, spacing: 10) {
-                    Label("Дополнительные параметры", systemImage: "slider.horizontal.3").font(.headline)
+                    Label("Дополнительные параметры", systemImage: "slider.horizontal.3").font(.system(size: 16, weight: .semibold))
                     Toggle("Изменить DNS на собственный DoH", isOn: $customDNS)
                     if customDNS {
                         TextField("https://…/dns-query", text: $dnsURL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()

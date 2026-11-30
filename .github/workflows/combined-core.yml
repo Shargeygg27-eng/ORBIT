@@ -1,4 +1,4 @@
-name: ORBIT Singularity 1.0.0
+name: ORBIT Singularity 1.0.0 — Glass settings
 # Singularity startup, local touch-driven globe and compact diagnostic panel.
 # Network engine UI milestone: HEV validation runs independently.
 on:
@@ -221,6 +221,8 @@ jobs:
           test -d "$APP"
           mkdir -p Payload
           ditto "$APP" "Payload/ORBIT.app"
+          /usr/libexec/PlistBuddy -c "Delete :OrbitFerrumVersion" Payload/ORBIT.app/Info.plist 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :OrbitFerrumVersion string 0.10.1" Payload/ORBIT.app/Info.plist
           for DEST in "Payload/ORBIT.app" "Payload/ORBIT.app/PlugIns/OrbitTunnel.appex"; do
             test -d "$DEST"
             cp "$RUNNER_TEMP/orbit-geo/"{geoip.dat,geosite.dat,orbit-geo-catalog.json} "$DEST/"

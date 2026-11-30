@@ -36,7 +36,7 @@ struct OrbitTransportView: View {
                     Text(message).font(.caption)
                     Text("Проверка Xray не устанавливает соединение и не гарантирует обход блокировок. Настройки применятся при следующем подключении.").font(.caption)
                 }.orbitListRows()
-            }.orbitList().orbitPage("ORBIT Transport")
+            }.orbitList().orbitPage("Дополнительные параметры")
 
         }.preferredColorScheme(.dark)
     }
