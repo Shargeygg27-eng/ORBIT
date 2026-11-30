@@ -41,7 +41,7 @@ final class PacketTunnelProvider: XrayPacketTunnelProvider {
                 usesFerrum = true
                 super.startTunnel(options: [XrayTunnelProviderMessage.configReferenceOptionKey: reference as NSString]) { [weak self] error in
                     try? self?.secureStore.remove(reference: reference)
-                    completionHandler(error == nil ? nil : self?.fail("Ferrum: не удалось запустить туннель"))
+                    completionHandler(error == nil ? nil : NSError(domain: "ORBIT", code: 14, userInfo: [NSLocalizedDescriptionKey: "Ferrum: не удалось запустить туннель"]))
                 }
                 return
             } catch {
@@ -116,14 +116,15 @@ enum OrbitRouting {
               let index = outbounds.firstIndex(where: { ["vless", "vmess", "trojan", "shadowsocks", "hysteria2", "hysteria", "wireguard"].contains($0["protocol"] as? String ?? "") })
         else { throw NSError(domain: "ORBIT", code: 12) }
         var proxy = outbounds.remove(at: index)
-        proxy["tag"] = "orbit-proxy"
-        outbounds.removeAll { ["orbit-direct", "orbit-proxy"].contains($0["tag"] as? String ?? "") }
+        let proxyTag = (proxy["tag"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "orbit-proxy"
+        proxy["tag"] = proxyTag
+        outbounds.removeAll { ["orbit-direct", proxyTag].contains($0["tag"] as? String ?? "") }
         outbounds.insert(proxy, at: 0)
         if smart { outbounds.append(["protocol": "freedom", "tag": "orbit-direct", "settings": [:]]) }
         root["outbounds"] = outbounds
         var rules: [[String: Any]] = []
         if smart {
-            rules.append(["type": "field", "domain": ["domain:telegram.org", "domain:t.me", "domain:youtube.com", "domain:googlevideo.com", "domain:instagram.com", "domain:discord.com", "domain:openai.com", "domain:chatgpt.com"], "outboundTag": "orbit-proxy"])
+            rules.append(["type": "field", "domain": ["domain:telegram.org", "domain:t.me", "domain:youtube.com", "domain:googlevideo.com", "domain:instagram.com", "domain:discord.com", "domain:openai.com", "domain:chatgpt.com"], "outboundTag": proxyTag])
             var domains = ["domain:ru", "domain:xn--p1ai", "domain:su", "domain:vk.com", "domain:yandex.com"]
             if Bundle.main.url(forResource: "geosite", withExtension: "dat") != nil { domains.append("geosite:category-ru") }
             rules.append(["type": "field", "domain": domains, "outboundTag": "orbit-direct"])
@@ -132,7 +133,7 @@ enum OrbitRouting {
             }
             rules.append(["type": "field", "ip": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"], "outboundTag": "orbit-direct"])
         }
-        rules.append(["type": "field", "network": "tcp,udp", "outboundTag": "orbit-proxy"])
+        rules.append(["type": "field", "network": "tcp,udp", "outboundTag": proxyTag])
         root["routing"] = ["domainStrategy": "AsIs", "rules": rules]
         if ferrum && smart, var inbounds = root["inbounds"] as? [[String: Any]] {
             for i in inbounds.indices where inbounds[i]["protocol"] as? String == "tun" {
