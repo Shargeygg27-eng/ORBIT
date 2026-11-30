@@ -53,6 +53,14 @@ targets:
         inputFiles:
           - $(SRCROOT)/RustController/src/lib.rs
           - $(SRCROOT)/CoreBuild/build-rust-controller.sh
+          - $(SRCROOT)/CoreBuild/ConfigEngineChecks.swift
+          - $(SRCROOT)/Shared/OrbitProfile.swift
+          - $(SRCROOT)/Shared/OrbitTransportOptions.swift
+          - $(SRCROOT)/Shared/OrbitNetworkSettings.swift
+          - $(SRCROOT)/Shared/OrbitNativeProfile.swift
+          - $(SRCROOT)/Shared/OrbitEngineCompatibility.swift
+          - $(SRCROOT)/Shared/OrbitConfigEngine.swift
+          - $(SRCROOT)/Shared/OrbitNetworkObservation.swift
         outputFiles:
           - $(DERIVED_FILE_DIR)/libOrbitController.a
     dependencies:

@@ -14,6 +14,19 @@ import Foundation
         do { try OrbitConfigEngine.validateSelection(link, settings: settings); fatalError("accepted incompatible settings") } catch {}
         settings.smartRouting = false
         try OrbitConfigEngine.validateSelection(link, settings: settings)
-        print("Universal config checks passed")
+        let now = Date()
+        let revision = OrbitNetworkObservation.policyRevision(settings)!
+        let observations = (0..<30).map { index in
+            OrbitNetworkObservation(episode: UUID(), date: now.addingTimeInterval(-Double(index) * 86400), network: "wifi", engine: "Xray", bridge: "Outline", mtu: 1400, policyRevision: revision)
+        }
+        let retained = OrbitNetworkObservation.recent(observations, now: now)
+        precondition(retained.count == 24 && retained.last?.date == now)
+        precondition(OrbitNetworkObservation.recent(observations, now: now.addingTimeInterval(31 * 86400)).isEmpty)
+        settings.mtu = 1280
+        precondition(OrbitNetworkObservation.policyRevision(settings) != revision)
+        var a = OrbitTransportOptions(); a.fragmentation = true
+        var b = a; b.grpcMultiMode = false
+        precondition(a.revision != b.revision)
+        print("Universal config and network memory checks passed")
     }
 }

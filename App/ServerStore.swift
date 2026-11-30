@@ -32,9 +32,17 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     func reloadVault() {
         guard !vaultAvailable else { return }
         do {
-            servers = try vault.load()
-            selected = servers.first?.id
+            let loaded = try vault.load()
+            var pruned = loaded
+            for index in pruned.indices {
+                if let observations = pruned[index].networkObservations {
+                    pruned[index].networkObservations = OrbitNetworkObservation.recent(observations)
+                }
+            }
+            servers = loaded
             vaultAvailable = true
+            if pruned != loaded, (try? vault.save(pruned)) != nil { servers = pruned }
+            selected = servers.first?.id
             message = ""
         } catch {
             vaultAvailable = false
