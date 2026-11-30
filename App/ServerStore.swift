@@ -33,10 +33,10 @@ struct OrbitServer: Codable, Identifiable, Hashable {
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), data.count <= 2_000_000, let value = String(data: data, encoding: .utf8) else { throw URLError(.badServerResponse) }; body = value
             }
             if !body.contains("://"), let data = Self.decode64(body), let decoded = String(data: data, encoding: .utf8) { body = decoded }
-            let links = body.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { $0.hasPrefix("vless://") || $0.hasPrefix("vmess://") }
-            guard !links.isEmpty else { message = "No supported VLESS or VMess links found"; return }
+            let links = body.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { OrbitSettings.supportedLink($0) }
+            guard !links.isEmpty else { message = "Не найдены поддерживаемые ссылки"; return }
             var known = Set(servers.map(\.link)); for link in links where known.insert(link).inserted { servers.append(OrbitServer(link: link)) }
             if selected == nil { selected = servers.first?.id }; try save(); message = "Imported \(links.count) supported entries"
-        } catch { message = "Import failed: \(error.localizedDescription)" }
+        } catch { message = "Не удалось импортировать подписку" }
     }
 }
