@@ -1,5 +1,5 @@
 name: ORBIT — Main Build
-# Build 13: persistent main CI, performance policy checks.
+# Build 14: bounded connection race, compatible failover and startup telemetry.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:

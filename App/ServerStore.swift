@@ -104,6 +104,19 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         try persist(next)
         servers = next
     }
+    // Persist each completed bounded probe batch once, preserving unrelated edits.
+    func recordProbeBatch(_ readings: [(id: UUID, link: String, sample: OrbitProbeSample)]) throws {
+        var next = servers
+        var changed = false
+        for reading in readings {
+            guard let index = next.firstIndex(where: { $0.id == reading.id && $0.link == reading.link }) else { continue }
+            next[index].probeSamples = Array(((next[index].probeSamples ?? []) + [reading.sample]).suffix(5))
+            changed = true
+        }
+        guard changed else { return }
+        try persist(next)
+        servers = next
+    }
     func recordNetworkObservation(_ status: OrbitTunnelStatus) throws {
         guard UserDefaults.standard.object(forKey: "orbit.network.memory") as? Bool ?? true,
               let id = status.activeProfileID, let entry = status.networkObservation,
@@ -124,10 +137,12 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     }
     func ranked(mode: OrbitAdaptiveRank.Mode, network: String?) -> [OrbitServer] {
         let settings = OrbitNetworkSettings.load()
-        let revision = OrbitNetworkObservation.policyRevision(settings.resolvedForNetwork(network))
+        let resolved = settings.resolvedForNetwork(network)
+        let revision = OrbitNetworkObservation.policyRevision(resolved)
         let useMemory = UserDefaults.standard.object(forKey: "orbit.network.memory") as? Bool ?? true
         return servers.compactMap { server -> (OrbitServer, Double)? in
-            guard let score = OrbitAdaptiveRank.score(server.probeSamples ?? [], mode: mode, network: network, transportRevision: settings.effectiveTransport.revision, method: "tcp") else { return nil }
+            guard (try? OrbitConfigEngine.validateSelection(server.link, settings: resolved)) != nil,
+                  let score = OrbitAdaptiveRank.score(server.probeSamples ?? [], mode: mode, network: network, transportRevision: settings.effectiveTransport.revision, method: "tcp") else { return nil }
             // A small tie-break in stability mode only, never a substitute for
             // a fresh successful TCP observation.
             let count = useMemory && mode == .stability && network != nil && revision != nil

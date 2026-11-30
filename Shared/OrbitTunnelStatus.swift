@@ -38,6 +38,9 @@ struct OrbitTunnelStatus: Codable {
     var dnsFallbackConfigured: Bool? = nil
     var dnsTimeoutMs: Int? = nil
     var dnsCacheConfigured: Bool? = nil
+    var startupMilliseconds: Int? = nil
+    var engineStartupMilliseconds: Int? = nil
+    var bridgeStartupMilliseconds: Int? = nil
 }
 
  

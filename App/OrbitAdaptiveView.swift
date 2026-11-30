@@ -28,7 +28,7 @@ struct OrbitAdaptiveView: View {
                     Toggle("Резервные серверы", isOn: $failover)
                     Text("До двух свежих проверенных альтернатив. Используются при неудачном восстановлении ядра, если включено восстановление в настройках сети. Не выявляет все отказы удалённого сервера.").font(.caption)
                     LabeledContent("Тип сети", value: adaptive.networkKind ?? "Не определён")
-                    Text("Использует только успешные TCP-проверки не старше 15 минут. Если подходящих результатов нет, остаётся выбранный вручную сервер.").font(.caption)
+                    Text("Использует успешные TCP-проверки не старше 15 минут и совместимость с выбранным ядром. Стабильность учитывает разброс задержки и отказы. Если подходящих результатов нет, остаётся выбранный вручную сервер.").font(.caption)
                     if let kind = adaptive.networkKind, let best = store.recommended(mode: selectedMode, network: kind) {
                         LabeledContent("Рекомендация", value: best.name)
                         Button("Выбрать рекомендованный") { store.selected = best.id }
@@ -61,7 +61,7 @@ struct OrbitAdaptiveView: View {
                         if !memoryMessage.isEmpty { Text(memoryMessage).font(.caption) }
                     }.orbitListRows()
                 Section("TCP-пинг серверов") {
-                    Text("При отключённом ORBIT измеряется время TCP-подключения к адресу и порту сервера, включая DNS при необходимости. UDP-only профили не проверяются. TCP не подтверждает авторизацию прокси или доступность интернета.").font(.caption)
+                    Text("При отключённом ORBIT измеряется время TCP-подключения к адресу и порту сервера, включая DNS при необходимости. До трёх проверок одновременно, в режиме экономии или при нагреве — одна. UDP-only профили не проверяются. TCP не подтверждает авторизацию прокси или доступность интернета.").font(.caption)
                     if adaptive.busy {
                         ProgressView(value: Double(adaptive.completed), total: Double(max(1, adaptive.total)))
                         Text("\(adaptive.completed) из \(adaptive.total)")

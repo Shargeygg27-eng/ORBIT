@@ -28,6 +28,9 @@ struct OrbitEngineView: View {
                         }
                         LabeledContent("Память туннеля", value: memoryText(status.memoryFootprintBytes))
                         LabeledContent("Пик измерений за сеанс", value: memoryText(status.memorySampledPeakBytes))
+                        if let value = status.startupMilliseconds { LabeledContent("Запуск туннеля", value: "\(value) мс") }
+                        if let value = status.engineStartupMilliseconds { LabeledContent("Запуск ядра", value: "\(value) мс") }
+                        if let value = status.bridgeStartupMilliseconds { LabeledContent("Запуск моста", value: "\(value) мс") }
                         Text("Физическая память процесса VPN-расширения, включая активное ядро, мост и буферы. Пик — максимум полученных замеров.").font(.caption).foregroundStyle(.secondary)
                         LabeledContent("Состояние", value: status.bridgeConnected ? "Подключён" : "Недоступен")
                         LabeledContent("Обновлено", value: status.sampledAt.formatted(date: .omitted, time: .standard))

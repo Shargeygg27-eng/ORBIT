@@ -3,7 +3,7 @@ import Network
 
 // A TCP handshake measures the selected server endpoint, not proxy authentication or internet speed.
 enum OrbitTCPProbe {
-    struct Endpoint: Equatable { let host: String; let port: UInt16 }
+    struct Endpoint: Equatable, Sendable { let host: String; let port: UInt16 }
     static func endpoint(_ profile: String) -> Endpoint? {
         guard let input = try? OrbitProfile.coreInput(profile) else { return nil }
         func make(_ host: String?, _ port: Int?) -> Endpoint? {

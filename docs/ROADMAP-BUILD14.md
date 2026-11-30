@@ -1,0 +1,5 @@
+# ORBIT Build 14 — Network Evolution (candidate)
+
+Based on successful Build 13. Main globe and security policies unchanged. Changes: bounded concurrent TCP probes (three maximum, one in low-power or serious thermal conditions), batched encrypted-vault updates, cancellation when network or transport revision changes, stability ranking penalizing delay spread and failed checks, compatibility filtering before auto-select and in the extension's failover list, startup timing (provider entry to successful start; engine including retries; bridge including fallback), refined recovery categories. Existing adaptive transport options remain opt-in, no new kernel changes. CI retains macOS 26, pinned Xcode 26.3, same core cache keys and main branch. Adaptive checks extended.
+
+Not a proof of remote proxy authentication, throughput or censorship resistance. No simultaneous VPN engines or changes to credentials, routing, DNS, protection, or original profiles. Core benchmark across multiple live connections, Rust expansion, dynamic buffers, multi-route, transport-level performance tuning and device QA remain pending. Build 15 SHIELD / SPECTRE stays in roadmap.

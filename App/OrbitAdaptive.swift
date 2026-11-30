@@ -38,19 +38,39 @@ import Network
         scanTask = Task { [weak self] in
             guard let self else { return }
             defer { self.busy = false; self.scanTask = nil }
-            for profile in profiles {
-                guard !Task.isCancelled, [.invalid, .disconnected].contains(vpn.status) else {
+            var offset = 0
+            while offset < profiles.count {
+                guard !Task.isCancelled, self.networkKind == network, [.invalid, .disconnected].contains(vpn.status) else {
                     self.message = "Проверка остановлена."; return
                 }
-                let endpoint = OrbitTCPProbe.endpoint(profile.link)
-                let delay: Int?
-                if let endpoint { delay = await OrbitTCPProbe.measure(endpoint) } else { delay = nil }
-                guard !Task.isCancelled, [.invalid, .disconnected].contains(vpn.status) else {
-                    self.message = "Проверка остановлена."; return
+                let constrained = ProcessInfo.processInfo.isLowPowerModeEnabled || [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+                let end = min(offset + OrbitAdaptiveRank.parallelism(constrained: constrained), profiles.count)
+                // No credentials are passed into the concurrent tasks.
+                let candidates = profiles[offset..<end].map { OrbitTCPProbe.endpoint($0.link) }
+                let results = await withTaskGroup(of: (Int, Int?).self, returning: [Int: Int].self) { group in
+                    for (index, endpoint) in candidates.enumerated() {
+                        guard let endpoint else { continue }
+                        group.addTask { (index, await OrbitTCPProbe.measure(endpoint)) }
+                    }
+                    var delays: [Int: Int] = [:]
+                    for await (index, delay) in group {
+                        if let delay { delays[index] = delay }
+                    }
+                    return delays
                 }
-                do { try store.recordProbe(id: profile.id, testedLink: profile.link, delay: delay, network: network, transportRevision: transport.revision, method: "tcp", unsupported: endpoint == nil) }
+                guard !Task.isCancelled, self.networkKind == network, [.invalid, .disconnected].contains(vpn.status),
+                      OrbitNetworkSettings.load().effectiveTransport.revision == transport.revision else {
+                    self.message = "Проверка остановлена: сеть или параметры изменились."; return
+                }
+                let readings = profiles[offset..<end].enumerated().map { index, profile in
+                    (id: profile.id, link: profile.link,
+                     sample: OrbitProbeSample(date: Date(), delay: results[index], network: network,
+                                              transportRevision: transport.revision, method: "tcp", unsupported: candidates[index] == nil))
+                }
+                do { try store.recordProbeBatch(readings) }
                 catch { self.message = "Не удалось сохранить результат."; return }
-                self.completed += 1
+                self.completed += end - offset
+                offset = end
             }
             self.message = profiles.count < store.servers.count ? "Проверены первые 100 профилей." : "Проверка завершена."
         }

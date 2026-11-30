@@ -728,7 +728,7 @@ struct Dashboard: View {
         let sample = dashboardSample
         let status = vpn.tunnelStatus
         return [
-            "ORBIT · диагностика Build 13",
+            "ORBIT · диагностика Build " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"),
             "iOS VPN: " + vpn.label,
             "Движок: " + (status?.activeEngine ?? "Не подтверждён"),
             "Мост: " + (status.map { $0.bridgeConnected ? "Работает" : "Не активен" } ?? "Не подтверждён"),
@@ -741,6 +741,7 @@ struct Dashboard: View {
             "Входящая скорость: " + formatRate(downloadRate),
             "Восстановления: " + (status.map { String($0.recoveryCount) } ?? "—"),
             "Причина: " + (sample?.recoveryReason ?? "—"),
+            "Запуск туннеля, мс: " + (status?.startupMilliseconds.map { String($0) } ?? "—"),
             "IPC: " + vpn.telemetryError + " " + vpn.statusTelemetryError
         ].joined(separator: "\n")
     }

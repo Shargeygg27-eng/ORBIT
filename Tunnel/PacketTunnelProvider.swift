@@ -32,6 +32,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var memoryBaseline: UInt64?
     private var memoryState: OrbitPerformancePolicy.Memory = .unknown
     private var recoveryReason: String?
+    private var startupMilliseconds: Int?
+    private var engineStartupMilliseconds: Int?
+    private var bridgeStartupMilliseconds: Int?
+    private func elapsedMilliseconds(since start: UInt64) -> Int {
+        Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+    }
     private var constrained: Bool {
         ProcessInfo.processInfo.isLowPowerModeEnabled || [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
     }
@@ -61,6 +67,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var lastEngineRecovery: String?
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
+        let startupClock = DispatchTime.now().uptimeNanoseconds
         guard let profile = options?["serverLink"] as? String,
               !profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             completionHandler(TunnelFailure.missingProfile)
@@ -93,6 +100,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             self.memoryBaseline = nil
             self.memoryState = .unknown
             self.recoveryReason = nil
+            self.startupMilliseconds = nil
+            self.engineStartupMilliseconds = nil
+            self.bridgeStartupMilliseconds = nil
             self.traffic = OrbitTunnelTrafficMeter()
             self.bridgeFallbackReason = nil
             self.localProxyPort = nil
@@ -113,7 +123,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         self.observationEpisode = UUID()
                         self.observedNetwork = nil
                         self.activeProfileID = profileID ?? plan?.primaryID
-                        self.alternatives = network.effectiveRecovery ? (plan?.alternatives ?? []) : []
+                        self.alternatives = network.effectiveRecovery ? (plan?.alternatives ?? []).filter {
+                            (try? OrbitConfigEngine.validateSelection($0.link, settings: network)) != nil
+                        } : []
                         self.failoverCount = 0
                         self.activeNetwork = network
                         self.startedAt = Date()
@@ -125,6 +137,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         self.healthySince = Date()
                         self.startWatchdog()
                         self.startPathMonitor()
+                        self.startupMilliseconds = self.elapsedMilliseconds(since: startupClock)
                         self.finishStart(nil)
                         self.startDashboardProbe(profile)
                         self.readPackets()
@@ -139,6 +152,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func startBridge(profile: String, network: OrbitNetworkSettings) throws {
         guard !bridgeUnsafeToReplace else { throw TunnelFailure.busy }
+        let engineClock = DispatchTime.now().uptimeNanoseconds
         let port: Int
         do { port = try engine.start(profile: profile, settings: network, avoiding: failedEngines) }
         catch {
@@ -151,6 +165,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 port = try engine.start(profile: profile, settings: network, avoiding: failedEngines)
             }
         }
+        let bridgeClock = DispatchTime.now().uptimeNanoseconds
+        if startupMilliseconds == nil { engineStartupMilliseconds = elapsedMilliseconds(since: engineClock) }
         localProxyPort = port
         engineHealthTime = 0
         let requested = network.effectiveBridge
@@ -163,6 +179,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             do { try attachBridge(.outline, port: port, mtu: network.mtu) }
             catch { stopBridge(); throw error }
         }
+        if startupMilliseconds == nil { bridgeStartupMilliseconds = elapsedMilliseconds(since: bridgeClock) }
     }
 
     private func attachBridge(_ choice: OrbitNetworkSettings.Bridge, port: Int, mtu: Int) throws {
@@ -259,7 +276,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard !failClosed else { return }
         guard activeNetwork?.effectiveRecovery == true, activeProfile != nil else { failTunnel(error); return }
         guard !recovering else { return }
-        recoveryReason = "Обнаружен отказ моста или сетевого пути"
+        switch error as? TunnelFailure {
+        case .packetWrite?: recoveryReason = "Ошибка передачи пакета"
+        case .bridgeDisconnected?: recoveryReason = "Потеря моста или ядра"
+        default: recoveryReason = "Отказ сетевого пути или туннеля"
+        }
         recovering = true
         reasserting = true
         cancelDashboardProbe()
@@ -390,6 +411,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             status.activeEngine = self.engine.activeName
             status.controllerVersion = "Rust · ABI 1"
             status.sessionIdentity = self.sessionID
+            status.startupMilliseconds = self.startupMilliseconds
+            status.engineStartupMilliseconds = self.engineStartupMilliseconds
+            status.bridgeStartupMilliseconds = self.bridgeStartupMilliseconds
             if network.effectiveDNSMode == .doh {
                 status.dnsFallbackConfigured = (try? network.fallbackDoHEndpoint()) != nil
                 status.dnsTimeoutMs = network.effectiveDoHTimeout
