@@ -10,3 +10,11 @@ Imports HTTPS subscriptions containing plain or base64-encoded VLESS/VMess links
 
 ## 0.4 — Orbital interface
 SceneKit procedural 3D globe, latitude/longitude grid, animated orbital markers, camera gestures and VPN-status-driven orbit colors. The markers are decorative, not geolocated servers. No external texture assets. Swift parsing is not an iOS SDK build. The existing Xray bridge remains unverified. To build, push the contents of this archive (including .github) to a GitHub repository, open Actions, select Build unsigned xray, and Run workflow. Download the artifact if the build succeeds. Signing the app and embedded extension requires compatible profiles. No cloud run has been started here.
+
+
+## 1.0.0 candidate (not a production release)
+
+This experimental branch preserves the existing main branch. Includes the original SwiftyXrayKit 1.1.0 and xray-rust-mobile v0.10.1 SDK (core 3cef7c4, MPL-2.0), engine selection, automatic fallback on profile import failure, smart/global routing, a four-tab settings interface, app information, protected server profile storage and release symbol stripping. Smart routing defaults to direct for known Russian domains and IPs and the listed private networks; other traffic goes through the selected proxy. Neither classification accuracy nor DNS leakage prevention is guaranteed. Routing data is downloaded with publisher checksums during CI, not refreshed on-device. The application version is a candidate; no physical-device testing or compatibility with arbitrary sideload certificates has yet been confirmed.
+
+Not implemented in this candidate: sing-box, Mihomo, full automatic server probing/failover, on-device geodata updating, user routing exceptions, raw JSON editor, manual transport overrides, advanced leak protection, independent security audit, comprehensive ORBIT SHIELD measures and the remaining agreed optimization tasks. No App Attest. Do not treat unavailable features as implemented. Ferrum is unofficial, not XTLS Xray-core. Source and licenses: https://github.com/aimalygin/xray-rust/tree/v0.10.1 and https://github.com/aimalygin/xray-rust-mobile/tree/v0.10.1 ; https://github.com/dima-u/SwiftyXrayKit . Review third-party notices and distribution obligations before public release.
+
