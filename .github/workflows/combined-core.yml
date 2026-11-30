@@ -1,5 +1,5 @@
-name: ORBIT Singularity — Liquid Glass 60 FPS
-# Gravity: UI-only revision; preserve all core/source/HEV/geodata/art cache keys; prevent stale animation replay.
+name: ORBIT Evolution — Build 10
+# Evolution: integrated build 10 from github.sha; all existing framework and asset cache keys preserved.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
@@ -238,6 +238,9 @@ jobs:
           ditto "$APP" "Payload/ORBIT.app"
           /usr/libexec/PlistBuddy -c "Delete :OrbitFerrumVersion" Payload/ORBIT.app/Info.plist 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :OrbitFerrumVersion string 0.10.1" Payload/ORBIT.app/Info.plist
+          test "$(git -C ../orbit-source rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          /usr/libexec/PlistBuddy -c "Add :OrbitSourceRevision string $GITHUB_SHA" Payload/ORBIT.app/Info.plist
           for DEST in "Payload/ORBIT.app" "Payload/ORBIT.app/PlugIns/OrbitTunnel.appex"; do
             test -d "$DEST"
             cp "$RUNNER_TEMP/orbit-geo/"{geoip.dat,geosite.dat,orbit-geo-catalog.json} "$DEST/"
@@ -248,7 +251,7 @@ jobs:
           ditto "$RUNNER_TEMP/OrbitCore-notices" Payload/ORBIT.app/LicenseNotices/Go
           python3 CoreBuild/resource_manifest.py Payload/ORBIT.app
           /usr/bin/zip -qry ORBIT-Singularity-1.0.0.ipa Payload
-          python3 CoreBuild/verify_ipa.py ORBIT-Singularity-1.0.0.ipa
+          python3 CoreBuild/verify_ipa.py ORBIT-Singularity-1.0.0.ipa "$GITHUB_SHA"
           shasum -a 256 ORBIT-Singularity-1.0.0.ipa > ORBIT-Singularity-1.0.0.ipa.sha256
       - name: Assemble matching source archive
         run: |

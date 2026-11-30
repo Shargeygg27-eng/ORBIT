@@ -19,6 +19,10 @@ with zipfile.ZipFile(p) as z:
     assert a.get("NSFaceIDUsageDescription")
     assert a.get("CFBundleShortVersionString") == e.get("CFBundleShortVersionString") == "1.0.0"
     assert a.get("OrbitFerrumVersion") == "0.10.1"
+    assert a.get("CFBundleVersion") == e.get("CFBundleVersion") == "10"
+    if len(sys.argv) > 2:
+        assert a.get("OrbitSourceRevision") == sys.argv[2]
+    print("Source revision:", a.get("OrbitSourceRevision"))
     import json
     integrity = json.loads(z.read(app+"orbit-resource-integrity.json"))
     for name, digest in integrity.items(): assert hashlib.sha256(z.read(app+name)).hexdigest()==digest, name
