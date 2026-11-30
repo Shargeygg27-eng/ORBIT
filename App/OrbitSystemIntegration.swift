@@ -87,12 +87,12 @@ struct OrbitQRShareView: View {
                             do { authorized = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Разрешить показ секретов VPN-профиля") }
                             catch { message = "Не удалось подтвердить личность." }
                         }
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(OrbitTapStyle())
                 }
                 if !message.isEmpty { Text(message).font(.caption) }
                 if authorized && qr == nil { Text("Профиль слишком большой для QR.").font(.caption) }
-            }.padding(24).navigationTitle("Поделиться профилем")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+            }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).orbitPage("Поделиться профилем")
+
         }.preferredColorScheme(.dark)
     }
     private var qr: UIImage? {
@@ -132,15 +132,19 @@ struct OrbitHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            List {
-                Toggle("Вести локальную историю", isOn: $enabled)
+            ScrollView {
+              VStack(alignment: .leading, spacing: 16) {
+                VStack(spacing: 6) { Image(systemName: "clock.arrow.circlepath").font(.system(size: 32, weight: .light)); Text(String(history.events.count)).font(.system(size: 38, weight: .light)); Text("События · локальная история").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(18).orbitPanel()
+                Toggle("Вести локальную историю", isOn: $enabled).padding(12).orbitPanel()
                 Text("Только изменения статуса VPN, замеченные приложением, и время. Без адресов, запросов, серверов и трафика. Выключено по умолчанию.").font(.caption)
                 ForEach(history.events.reversed()) { event in
-                    VStack(alignment: .leading) { Text(event.label); Text(event.date.formatted()).font(.caption).foregroundStyle(.secondary) }
+                    HStack(alignment: .top, spacing: 13) { Circle().fill(Color.purple.opacity(0.65)).frame(width: 7, height: 7).padding(.top, 6); VStack(alignment: .leading, spacing: 4) { Text(event.label); Text(event.date.formatted()).font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 6)
                 }
-                Button("Очистить историю", role: .destructive) { history.clear() }
-            }.navigationTitle("История соединений")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+                if history.events.isEmpty { Text("Пока нет событий").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(24).orbitPanel() }
+                Button(role: .destructive) { history.clear() } label: { Label("Очистить историю", systemImage: "trash").frame(maxWidth: .infinity).padding(12).orbitPanel() }.buttonStyle(OrbitTapStyle()).disabled(history.events.isEmpty)
+              }.padding(18)
+            }.orbitPage("История соединений")
+
         }.preferredColorScheme(.dark)
     }
 }

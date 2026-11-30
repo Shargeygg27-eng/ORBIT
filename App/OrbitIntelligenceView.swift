@@ -23,45 +23,40 @@ struct OrbitIntelligenceView: View {
             VStack(spacing: 12) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Image(systemName: "sparkles").font(.title)
-                            VStack(alignment: .leading) {
-                                Text("ORBIT Intelligence").font(.title3.weight(.light))
-                                Text("Локальный сетевой помощник • без облака").font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }.padding(.vertical, 8)
                         if messages.isEmpty {
-                            Text("Что проверим?").font(.title2.weight(.light))
-                            ForEach(["Подбери сервер", "Проверь безопасность", "Почему VPN медленный?", "Настрой DNS", "Обновить подписки"], id: \.self) { text in
-                                Button(text) { send(text) }.frame(maxWidth: .infinity, alignment: .leading).padding(12).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                            OrbitAssistantOrb().frame(maxWidth: .infinity)
+                            VStack(spacing: 6) { Text("Под контролем.").font(.system(size: 27, weight: .light)); Text("Локальный помощник · без облака").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.bottom, 8)
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+                                OrbitActionTile(title: "Подбор сервера", subtitle: "Найти оптимальный", symbol: "server.rack") { send("Подбери сервер") }
+                                OrbitActionTile(title: "Безопасность", subtitle: "Проверить защиту", symbol: "shield") { send("Проверь безопасность") }
+                                OrbitActionTile(title: "Диагностика", subtitle: "Скорость и задержка", symbol: "waveform.path.ecg") { send("Почему VPN медленный?") }
+                                OrbitActionTile(title: "Настройка DNS", subtitle: "Режим разрешения имён", symbol: "globe") { send("Настрой DNS") }
                             }
+                            Button { send("Обновить подписки") } label: { Label("Обновить подписки", systemImage: "arrow.clockwise").frame(maxWidth: .infinity, alignment: .leading).padding(14).orbitPanel() }.buttonStyle(OrbitTapStyle())
                         }
                         ForEach(messages) { m in
                             Text(m.text).font(.subheadline).padding(12)
                                 .frame(maxWidth: .infinity, alignment: m.user ? .trailing : .leading)
-                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                                .orbitPanel(16)
                                 .accessibilityLabel((m.user ? "Вы: " : "ORBIT: ") + m.text)
                         }
                         actions
+                        if !messages.isEmpty { Button("Новый диалог") { messages = []; lastIntent = nil; prompt = "" }.font(.caption).foregroundStyle(.secondary).padding(.vertical, 8) }
                     }.padding(16)
                 }
                 HStack {
-                    TextField("Спросить ORBIT", text: $prompt).textFieldStyle(.roundedBorder)
-                    Button { send(prompt); prompt = "" } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                    TextField("Спросить ORBIT", text: $prompt).textFieldStyle(.plain).padding(.leading, 14)
+                    Button { send(prompt); prompt = "" } label: { Image(systemName: "arrow.up").font(.system(size: 17, weight: .medium)).frame(width: 38, height: 38).orbitPanel(19) }
                         .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }.padding(.horizontal, 16).padding(.bottom, 12)
+                }.padding(5).orbitPanel(28).padding(.horizontal, 16).padding(.bottom, 12)
             }
             .background { OrbitSpaceBackground() }
-            .navigationTitle("Intelligence").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { Button("Очистить") { messages = []; lastIntent = nil; prompt = "" } }
-            }
+            .orbitPage("Intelligence")
             .alert("Включить DNS over HTTPS?", isPresented: $pendingDNS) {
                 Button("Отмена", role: .cancel) {}
                 Button("Применить") { setDNS() }
             } message: { Text("Cloudflare DoH через прокси, A/AAAA. Настройка вступит в силу после переподключения. Остальные параметры сохранятся.") }
-            .sheet(isPresented: $showSubscriptions) { OrbitSubscriptionsView(store: store, vpn: vpn) }
+            .fullScreenCover(isPresented: $showSubscriptions) { OrbitSubscriptionsView(store: store, vpn: vpn) }
         }.preferredColorScheme(.dark)
     }
     @ViewBuilder private var actions: some View {

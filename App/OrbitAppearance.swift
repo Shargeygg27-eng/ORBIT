@@ -65,45 +65,7 @@ struct OrbitSpaceBackground: View {
     }
 }
 
-struct OrbitOpticalGlass: ViewModifier {
-    @Environment(\.orbitAppearance) private var appearance
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.tint(appearance.theme.atmosphere.opacity(appearance.theme == .celestial ? 0.26 : 0.10)).interactive(), in: Capsule())
-        } else {
-            fallback(content)
-        }
-    }
-    private func fallback(_ content: Content) -> some View {
-        let celestial = appearance.theme == .celestial
-        let edge = appearance.theme.edge
-        return content
-            .background {
-                Capsule().fill(.ultraThinMaterial)
-                Capsule().fill(LinearGradient(colors: [appearance.theme.atmosphere.opacity(celestial ? 0.32 : 0.12), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
-            .overlay {
-                Capsule().strokeBorder(LinearGradient(stops: [
-                    .init(color: edge.opacity(celestial ? 0.90 : 0.53), location: 0),
-                    .init(color: .white.opacity(0.10), location: 0.36),
-                    .init(color: .white.opacity(0.05), location: 0.65),
-                    .init(color: edge.opacity(celestial ? 0.65 : 0.32), location: 1)
-                ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.0)
-                .allowsHitTesting(false)
-            }
-            .overlay {
-                if celestial {
-                    Capsule().inset(by: 3).stroke(LinearGradient(colors: [.white.opacity(0.35), .clear, edge.opacity(0.18)], startPoint: .top, endPoint: .bottom), lineWidth: 0.7)
-                        .allowsHitTesting(false)
-                }
-            }
-            .shadow(color: appearance.theme.atmosphere.opacity(celestial ? appearance.intensity * 0.26 : 0.08), radius: celestial ? 12 : 4, y: 2)
-            .contentShape(Capsule())
-    }
-}
-extension View {
-    func orbitGlass() -> some View { modifier(OrbitOpticalGlass()) }
-}
+extension View { func orbitGlass() -> some View { orbitPanel(28) } }
 
 struct OrbitStudioView: View {
     @AppStorage(OrbitAppearance.themeKey) private var rawTheme = OrbitTheme.darkViolet.rawValue
@@ -117,7 +79,7 @@ struct OrbitStudioView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Темы").font(.title2.weight(.light))
+                    Text("Твой космос.").font(.title2.weight(.light))
                     ForEach(OrbitTheme.allCases) { theme in
                         Button {
                             rawTheme = theme.rawValue
@@ -136,8 +98,8 @@ struct OrbitStudioView: View {
                                 Spacer()
                                 Image(systemName: rawTheme == theme.rawValue ? "checkmark.circle.fill" : "circle")
                             }.padding(12)
-                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
-                        }.buttonStyle(.plain)
+                                .orbitPanel(18)
+                        }.buttonStyle(OrbitTapStyle())
                          .accessibilityAddTraits(rawTheme == theme.rawValue ? .isSelected : [])
                     }
                     Text("Атмосфера").font(.headline)
@@ -155,8 +117,7 @@ struct OrbitStudioView: View {
                 }.padding(20)
             }
             .background { OrbitSpaceBackground() }
-            .navigationTitle("ORBIT Studio")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+            .orbitPage("ORBIT Studio")
         }
         .environment(\.orbitAppearance, OrbitAppearance(theme: OrbitTheme(rawValue: rawTheme) ?? .darkViolet, glow: glow, stars: stars, motion: motion, oled: oled))
         .preferredColorScheme(.dark)
