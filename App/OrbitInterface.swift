@@ -14,8 +14,7 @@ struct OrbitSettingsBackdrop: View {
     var body: some View {
         ZStack {
             Color.black
-            LinearGradient(colors: [Color(white: 0.095), .black, Color(white: 0.035)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            RadialGradient(colors: [.white.opacity(0.055), .clear], center: .top, startRadius: 8, endRadius: 300)
+            RadialGradient(colors: [.white.opacity(0.032), .clear], center: .top, startRadius: 0, endRadius: 380)
         }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
@@ -26,14 +25,23 @@ struct OrbitTapStyle: ButtonStyle {
     }
 }
 struct OrbitClearSurface: ViewModifier {
-    @Environment(\.orbitAppearance) private var appearance
     @Environment(\.orbitSettingsGlass) private var settingsGlass
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var radius: CGFloat
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return content.background(.ultraThinMaterial, in: shape)
-            .overlay { shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.65).allowsHitTesting(false) }
-            .contentShape(shape)
+        content.background {
+            if settingsGlass {
+                shape.fill(Color.white.opacity(reduceTransparency ? 0.10 : 0.018))
+            } else {
+                shape.fill(.ultraThinMaterial)
+            }
+        }
+        .overlay {
+            shape.strokeBorder(Color.white.opacity(settingsGlass ? 0.20 : 0.14), lineWidth: settingsGlass ? 0.5 : 0.65)
+                .allowsHitTesting(false)
+        }
+        .contentShape(shape)
     }
 }
 struct OrbitToggleStyle: ToggleStyle {
@@ -71,7 +79,7 @@ struct OrbitPageChrome: ViewModifier {
                         }.buttonStyle(OrbitTapStyle()).accessibilityLabel("Назад")
                         Spacer(minLength: 0)
                     }
-                }.padding(.horizontal, 10).frame(minHeight: 54).background(.ultraThinMaterial)
+                }.padding(.horizontal, 10).frame(minHeight: 54).background(Color.black.opacity(0.84))
 
             }
             .environment(\.orbitSettingsGlass, true)
@@ -88,7 +96,22 @@ extension View {
     func orbitPanel(_ radius: CGFloat = 18) -> some View { modifier(OrbitClearSurface(radius: radius)) }
     func orbitPage(_ title: String, onBack: (() -> Void)? = nil) -> some View { modifier(OrbitPageChrome(title: title, onBack: onBack)) }
     func orbitList() -> some View { listStyle(.insetGrouped).scrollIndicators(.hidden).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 46) }
-    func orbitListRows() -> some View { listRowBackground(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.055))).listRowSeparatorTint(Color.white.opacity(0.12)) }
+    func orbitListRows() -> some View {
+        modifier(OrbitOutlineListRow())
+    }
+}
+private struct OrbitOutlineListRow: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    func body(content: Content) -> some View {
+        content.listRowBackground(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(reduceTransparency ? 0.10 : 0.018))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                }
+        ).listRowSeparatorTint(Color.white.opacity(0.08))
+    }
 }
 struct OrbitActionTile: View {
     let title: String

@@ -565,7 +565,7 @@ struct Dashboard: View {
     private func settingsRow(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 15) {
-                Image(systemName: symbol).font(.system(size: 21, weight: .regular)).foregroundStyle(red).frame(width: 27)
+                Image(systemName: symbol).font(.system(size: 21, weight: .light)).foregroundStyle(red).frame(width: 27)
                 Text(title).font(.system(size: 16)).multilineTextAlignment(.leading)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
