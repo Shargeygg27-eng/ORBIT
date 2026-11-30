@@ -1,5 +1,5 @@
 name: ORBIT — Main Build
-# Build 17: release candidate telemetry invalidation and IPA validation.
+# Build 18: snapshot IPC, diagnostics, packet counters and dual-runner validation.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
@@ -8,8 +8,9 @@ on:
         description: macOS runner
         type: choice
         required: true
-        default: macos-15
+        default: both
         options:
+          - both
           - macos-15
           - macos-26
   push:
@@ -20,7 +21,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   combined-and-build:
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runner == 'macos-15' && '["macos-15"]' || inputs.runner == 'macos-26' && '["macos-26"]' || '["macos-15","macos-26"]') }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     # Security milestone: strict routing and fail-closed settings checks.
     steps:
@@ -272,6 +277,11 @@ jobs:
         run: |
           swiftc Shared/OrbitAdaptiveRank.swift Shared/OrbitIntelligencePolicy.swift CoreBuild/IntelligenceChecks.swift -o "$RUNNER_TEMP/intelligence-checks"
           "$RUNNER_TEMP/intelligence-checks"
+      - name: Test telemetry protocol and endpoint parsing
+        working-directory: orbit-app
+        run: |
+          swiftc Shared/OrbitProfile.swift Shared/OrbitTransportOptions.swift Shared/OrbitNetworkSettings.swift Shared/OrbitNetworkObservation.swift Shared/OrbitPerformancePolicy.swift Shared/OrbitTunnelStatus.swift Shared/OrbitTCPProbe.swift Tunnel/OrbitTelemetryCache.swift CoreBuild/TelemetryChecks.swift -o "$RUNNER_TEMP/telemetry-checks"
+          "$RUNNER_TEMP/telemetry-checks"
       - name: Test StealthSurfConnect package
         working-directory: orbit-app/StealthSurfConnect
         run: swift test
@@ -323,7 +333,7 @@ jobs:
       - name: Upload corresponding source
         uses: actions/upload-artifact@v4
         with:
-          name: ORBIT-Singularity-1.0.0-Source
+          name: ORBIT-Singularity-1.0.0-Source-${{ matrix.runner }}
           path: orbit-app/ORBIT-Singularity-1.0.0-source.tar.gz
           if-no-files-found: error
           compression-level: 0
@@ -331,7 +341,7 @@ jobs:
       - name: Upload verified unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ORBIT-Singularity-1.0.0-IPA
+          name: ORBIT-Singularity-1.0.0-IPA-${{ matrix.runner }}
           path: |
             orbit-app/ORBIT-Singularity-1.0.0.ipa
             orbit-app/ORBIT-Singularity-1.0.0.ipa.sha256

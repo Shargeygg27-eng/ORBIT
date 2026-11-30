@@ -25,7 +25,9 @@ import Combine
     private var toggling = false
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
+    private var cachedProviderID: String?
     private func providerIdentifier() throws -> String {
+        if let cachedProviderID { return cachedProviderID }
         let directory = Bundle.main.builtInPlugInsURL
         let urls = directory.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
         let providers = urls.filter { $0.pathExtension == "appex" }.compactMap { Bundle(url: $0) }.filter {
@@ -35,6 +37,7 @@ import Combine
         guard providers.count == 1, let identifier = providers.first?.bundleIdentifier else {
             throw NSError(domain: "ORBIT", code: 4, userInfo: [NSLocalizedDescriptionKey: "Packet Tunnel extension missing or ambiguous"])
         }
+        cachedProviderID = identifier
         return identifier
     }
     func load() async throws {
@@ -47,9 +50,9 @@ import Combine
     }
     private func preferredManager(_ managers: [NETunnelProviderManager], providerID: String) -> NETunnelProviderManager? {
         let matching = managers.filter { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID }
-        return matching.first { $0.connection.status == .connected || $0.connection.status == .reasserting }
-            ?? matching.first { $0.connection.status == .connecting }
-            ?? matching.first { $0.isEnabled } ?? matching.first
+        if let active = matching.first(where: { $0.connection.status == .connected || $0.connection.status == .reasserting }) { return active }
+        if let starting = matching.first(where: { $0.connection.status == .connecting }) { return starting }
+        return matching.first(where: { $0.isEnabled }) ?? matching.first
     }
     private func invalidateTelemetry() {
         telemetryRequest = UUID(); helloRequest = UUID(); helloChecking = false
@@ -179,6 +182,7 @@ import Combine
                             self.telemetryFailure("Несовместимая версия расширения", detail: "IPC identity mismatch"); return
                         }
                         self.nilReplies = 0
+                        self.helloRequest = UUID(); self.helloChecking = false
                         self.ipcDetail = "IPC v2 · Build " + reply.identity.build + " · " + reply.code
                         guard reply.coherent(), let info = reply.status, let dashboard = reply.dashboard else {
                             self.telemetryFailure(reply.code == "ready" ? "Снимок устарел или не согласован" : "Расширение: " + reply.code, detail: self.ipcDetail)
