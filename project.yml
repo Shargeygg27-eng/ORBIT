@@ -7,7 +7,7 @@ settings:
     SWIFT_VERSION: '5.0'
     CODE_SIGNING_ALLOWED: NO
     MARKETING_VERSION: '1.0.0'
-    CURRENT_PROJECT_VERSION: '7'
+    CURRENT_PROJECT_VERSION: '8'
   configs:
     Release:
       DEBUG_INFORMATION_FORMAT: dwarf
@@ -42,6 +42,7 @@ targets:
       - framework: Frameworks/OrbitCore.xcframework
         embed: false
       - sdk: libresolv.tbd
+      - sdk: UIKit.framework
   OrbitTunnel:
     type: app-extension
     platform: iOS
@@ -50,6 +51,7 @@ targets:
       - framework: Frameworks/OrbitCore.xcframework
         embed: false
       - sdk: libresolv.tbd
+      - sdk: UIKit.framework
       - package: FerrumSDK
         product: XrayMobileAdapter
       - framework: Frameworks/HevSocks5Tunnel.xcframework
