@@ -1,0 +1,67 @@
+name: Experimental unified Go engines
+on:
+  workflow_dispatch:
+  push:
+    branches: [orbit-engine-lab]
+    paths: ['CoreBuild/EngineLab/**', '.github/workflows/experimental-engines.yml']
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: orbit
+      - uses: actions/checkout@v4
+        with:
+          repository: XTLS/libXray
+          ref: v26.11.9
+          path: libXray
+      - uses: actions/checkout@v4
+        with:
+          repository: XTLS/Xray-core
+          ref: v26.11.9
+          path: Xray-core
+      - uses: actions/checkout@v4
+        with:
+          repository: Jigsaw-Code/outline-apps
+          ref: client_ios/v1.15.2
+          path: outline-apps
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: libXray/go.mod
+          cache: false
+      - name: Select Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort | tail -1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+      - name: Prepare unified Go module
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/dima-u/SwiftyXrayCore/1.1.0/outline-xray-mixin.patch -o "$RUNNER_TEMP/outline.patch"
+          cp orbit/CoreBuild/orbit_asset_dir.go.txt libXray/orbit_asset_dir.go
+          mkdir -p outline-apps/orbitextra
+          cp orbit/CoreBuild/EngineLab/*.go outline-apps/orbitextra/
+          cd outline-apps
+          git apply "$RUNNER_TEMP/outline.patch"
+          go mod edit -go=1.27.3
+          go get github.com/xtls/libxray@v0.0.0-00010101000000-000000000000 github.com/sagernet/sing-box@v1.14.6 github.com/metacubex/mihomo@v1.19.34
+          go mod tidy
+          go mod download
+      - name: Verify real loopback traffic with all three Go cores
+        working-directory: outline-apps
+        run: go test -v -tags with_quic,with_utls -count=1 -timeout 120s ./orbitextra
+      - name: Install mobile binder
+        working-directory: libXray
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile
+          go install golang.org/x/mobile/cmd/gobind
+          gomobile init
+      - name: Verify one iOS arm64 framework (no distribution)
+        working-directory: outline-apps
+        run: |
+          gomobile bind -target=ios/arm64 -iosversion=17.0 -tags=with_quic,with_utls -ldflags='-s -w' -o "$RUNNER_TEMP/OrbitLab.xcframework" ./client/go/outline/platerrors ./client/go/outline/tun2socks ./client/go/outline github.com/xtls/libxray ./orbitextra
+          /usr/libexec/PlistBuddy -c 'Print :AvailableLibraries' "$RUNNER_TEMP/OrbitLab.xcframework/Info.plist"
+          find "$RUNNER_TEMP/OrbitLab.xcframework" -name '*.h' -exec grep -H -E 'StartSingBox|StartMihomo|StopSingBox|StopMihomo' {} \;
+      # Deliberately no artifact upload: licensing and native device validation remain open.
