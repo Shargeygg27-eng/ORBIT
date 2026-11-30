@@ -6,6 +6,8 @@ import Combine
     @Published private(set) var ipVersion = "IP"
     @Published private(set) var ipFlag: String?
     @Published private(set) var ipChecking = false
+    @Published private(set) var exitCheckedAt: Date?
+    @Published private(set) var exitReachable: Bool?
     private var exitGeneration = UUID()
     private var exitTask: Task<Void, Never>?
     @Published var latency = "—"
@@ -19,6 +21,7 @@ import Combine
         exitGeneration = UUID()
         exitTask?.cancel(); exitTask = nil
         ip = "—"; ipVersion = "IP"; ipFlag = nil; ipChecking = false
+        exitCheckedAt = nil; exitReachable = nil
     }
     func refreshExit(whileConnected: @escaping () -> Bool) {
         clearExit()
@@ -41,6 +44,7 @@ import Combine
                           let object = try JSONSerialization.jsonObject(with: data) as? [String: String],
                           let address = object["ip"], let bytes = OrbitExitGeo.addressBytes(address),
                           self.exitGeneration == generation, whileConnected(), !Task.isCancelled else { continue }
+                    self.exitCheckedAt = Date(); self.exitReachable = true
                     self.ip = address; self.ipVersion = bytes.count == 4 ? "IPv4" : "IPv6"
                     let country = await Task.detached(priority: .utility) { OrbitExitGeo.country(address) }.value
                     guard self.exitGeneration == generation, whileConnected(), !Task.isCancelled else { return }
@@ -48,6 +52,8 @@ import Combine
                     return
                 } catch { continue }
             }
+            guard self.exitGeneration == generation, whileConnected(), !Task.isCancelled else { return }
+            self.exitCheckedAt = Date(); self.exitReachable = false
         }
     }
     func measure(whileConnected: @escaping () -> Bool) async {

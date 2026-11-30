@@ -29,6 +29,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var failClosed = false
     private var sessionID = UUID()
     private var memoryPeak: UInt64?
+    private var memoryBaseline: UInt64?
+    private var memoryState: OrbitPerformancePolicy.Memory = .unknown
+    private var recoveryReason: String?
+    private var constrained: Bool {
+        ProcessInfo.processInfo.isLowPowerModeEnabled || [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+    }
     private var dashboardProbeTask: Task<Void, Never>?
     private var dashboardProbeID = UUID()
     private var dashboardTCPState = "pending"
@@ -84,6 +90,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             OrbitGeoStore.shared.activate()
             self.failClosed = false
             self.memoryPeak = nil
+            self.memoryBaseline = nil
+            self.memoryState = .unknown
+            self.recoveryReason = nil
             self.traffic = OrbitTunnelTrafficMeter()
             self.bridgeFallbackReason = nil
             self.localProxyPort = nil
@@ -201,7 +210,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     @discardableResult private func sampleMemory() -> UInt64? {
-        guard let value = OrbitTunnelMemory.footprint() else { return nil }
+        guard let value = OrbitTunnelMemory.footprint() else { memoryState = .unknown; return nil }
+        memoryBaseline = min(memoryBaseline ?? value, value)
+        memoryState = OrbitPerformancePolicy.memory(current: value, baseline: memoryBaseline)
         memoryPeak = max(memoryPeak ?? value, value)
         return value
     }
@@ -248,6 +259,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard !failClosed else { return }
         guard activeNetwork?.effectiveRecovery == true, activeProfile != nil else { failTunnel(error); return }
         guard !recovering else { return }
+        recoveryReason = "Обнаружен отказ моста или сетевого пути"
         recovering = true
         reasserting = true
         cancelDashboardProbe()
@@ -320,12 +332,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         cancelDashboardProbe()
         dashboardProbeAt = Date()
         guard let endpoint = OrbitTCPProbe.endpoint(profile) else { dashboardTCPState = "unsupported"; return }
-        dashboardProbeAt = Date()
+        let attempts = OrbitPerformancePolicy.probeAttempts(constrained: constrained, memory: memoryState)
         let token = dashboardProbeID
         // Only connect to the actual active VPN server endpoint; no HTTP payload or arbitrary host.
         dashboardProbeTask = Task { [weak self] in
             var delays: [Int] = []
-            for _ in 0..<3 {
+            for _ in 0..<attempts {
                 guard !Task.isCancelled else { return }
                 if let sample = await OrbitTCPProbe.measure(endpoint, timeout: 4) { delays.append(sample) }
             }
@@ -345,10 +357,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         queue.async {
             if messageData == OrbitDashboardTelemetry.request {
                 guard self.activeNetwork != nil else { completionHandler?(nil); return }
-                if !self.recovering, !self.failClosed, self.dashboardProbeTask == nil, Date().timeIntervalSince(self.dashboardProbeAt) >= 45, let profile = self.activeProfile { self.startDashboardProbe(profile) }
                 let bytes = self.sampleMemory()
+                let interval = OrbitPerformancePolicy.probeSeconds(constrained: self.constrained, memory: self.memoryState)
+                if !self.recovering, !self.failClosed, self.pathAvailable, self.dashboardProbeTask == nil, Date().timeIntervalSince(self.dashboardProbeAt) >= Double(interval), let profile = self.activeProfile { self.startDashboardProbe(profile) }
                 let totals = self.traffic.snapshot()
-                let reading = OrbitDashboardTelemetry(session: self.sessionID, sampledAt: Date(), startedAt: self.startedAt, profileID: self.activeProfileID, recovering: self.recovering, memoryBytes: bytes, peakBytes: self.memoryPeak, probeID: self.dashboardProbeID, tcpState: self.dashboardTCPState, tcpMilliseconds: self.dashboardTCPMilliseconds, sentBytes: totals.0, receivedBytes: totals.1)
+                var reading = OrbitDashboardTelemetry(session: self.sessionID, sampledAt: Date(), startedAt: self.startedAt, profileID: self.activeProfileID, recovering: self.recovering, memoryBytes: bytes, peakBytes: self.memoryPeak, probeID: self.dashboardProbeID, tcpState: self.dashboardTCPState, tcpMilliseconds: self.dashboardTCPMilliseconds, sentBytes: totals.0, receivedBytes: totals.1)
+                reading.memoryState = self.memoryState
+                reading.memoryBaselineBytes = self.memoryBaseline
+                reading.pathAvailable = self.pathAvailable
+                reading.probeIntervalSeconds = interval
+                reading.recoveryReason = self.recoveryReason
                 completionHandler?(try? JSONEncoder().encode(reading)); return
             }
             if messageData.starts(with: OrbitGeoCommand.prefix) {
@@ -451,6 +469,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func failTunnel(_ error: Error) {
+        recoveryReason = "Восстановление не удалось"
         generation += 1
         if activeNetwork?.effectiveStrictProtection == true {
             // Keep the installed routes while this provider remains alive.

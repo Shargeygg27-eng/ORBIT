@@ -56,4 +56,9 @@ struct OrbitDashboardTelemetry: Codable, Equatable {
     let tcpMilliseconds: Int?
     let sentBytes: UInt64
     let receivedBytes: UInt64
+    var memoryState: OrbitPerformancePolicy.Memory? = nil
+    var memoryBaselineBytes: UInt64? = nil
+    var pathAvailable: Bool? = nil
+    var probeIntervalSeconds: Int? = nil
+    var recoveryReason: String? = nil
 }

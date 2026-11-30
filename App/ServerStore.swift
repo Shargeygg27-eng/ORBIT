@@ -165,8 +165,10 @@ struct OrbitServer: Codable, Identifiable, Hashable {
               !subscriptions.contains(where: { $0.id != preview.source.id && $0.url == preview.source.url }) else { throw OrbitProfile.Failure.invalid }
         var source = preview.source; source.updatedAt = Date()
         var next = servers.filter { $0.subscription?.id != source.id }
+        var indexed: [String: OrbitServer] = [:]
+        for server in existing where indexed[server.link] == nil { indexed[server.link] = server }
         for link in preview.links {
-            var server = existing.first(where: { $0.link == link }) ?? OrbitServer(link: link)
+            var server = indexed[link] ?? OrbitServer(link: link)
             server.subscription = source
             next.append(server)
         }

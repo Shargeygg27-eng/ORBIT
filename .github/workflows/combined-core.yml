@@ -1,13 +1,13 @@
-name: ORBIT — Build 12
-# Build 12 retry: derive expected IPA build number from project.yml.
+name: ORBIT — Main Build
+# Build 13: persistent main CI, performance policy checks.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
   push:
-    branches: [orbit-build12]
+    branches: [main]
     paths: ['.github/workflows/combined-core.yml']
 concurrency:
-  group: orbit-build12
+  group: orbit-main
   cancel-in-progress: true
 jobs:
   combined-and-build:
@@ -237,6 +237,11 @@ jobs:
           "$RUNNER_TEMP/transport-checks"
           swiftc Shared/OrbitProfile.swift Shared/OrbitAssistantSubscription.swift CoreBuild/AssistantSubscriptionChecks.swift -o "$RUNNER_TEMP/assistant-checks"
           "$RUNNER_TEMP/assistant-checks"
+      - name: Test performance policy
+        working-directory: orbit-app
+        run: |
+          swiftc Shared/OrbitPerformancePolicy.swift CoreBuild/PerformanceChecks.swift -o "$RUNNER_TEMP/performance-checks"
+          "$RUNNER_TEMP/performance-checks"
       - name: Test StealthSurfConnect package
         working-directory: orbit-app/StealthSurfConnect
         run: swift test

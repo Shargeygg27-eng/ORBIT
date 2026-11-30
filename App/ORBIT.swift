@@ -41,6 +41,11 @@ struct Dashboard: View {
     @State private var lastTelemetry: OrbitDashboardTelemetry?
     @State private var thermalConstrained = ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
     @State private var trafficRate = 0.0
+    @State private var uploadRate = 0.0
+    @State private var downloadRate = 0.0
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    private var performanceConstrained: Bool { economy || thermalConstrained || lowPower }
+    private var pollSeconds: Int { OrbitPerformancePolicy.pollSeconds(constrained: performanceConstrained, laboratory: tab == 2 && settingsRoute == "Laboratory") }
     @State private var mapEditing: OrbitServer?
     @State private var mapCountry = "auto"
     @AppStorage("orbit.studio.haptics") private var haptics = true
@@ -61,14 +66,14 @@ struct Dashboard: View {
     @AppStorage("orbit.studio.economy") private var economy = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var appearance: OrbitAppearance {
-        .init(theme: OrbitTheme(rawValue: themeName) ?? .gravity, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled, planetSize: planetSize, spinRate: spinRate, fps: frameRate, rebirthDuration: rebirthDuration, density: starDensity, panelOpacity: panelOpacity, outlineWidth: outlineWidth, accent: OrbitAccent(rawValue: accentName) ?? .red, economy: economy || thermalConstrained)
+        .init(theme: OrbitTheme(rawValue: themeName) ?? .gravity, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled, planetSize: planetSize, spinRate: spinRate, fps: frameRate, rebirthDuration: rebirthDuration, density: starDensity, panelOpacity: panelOpacity, outlineWidth: outlineWidth, accent: OrbitAccent(rawValue: accentName) ?? .red, economy: performanceConstrained)
     }
     @AppStorage("orbit.studio.intro") private var introEnabled = true
     @State private var introFinished = false
     @State private var introSettling = false
     @State private var introRevealed = false
     private var introPresented: Bool {
-        introEnabled && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled && !introFinished && tab == 0
+        introEnabled && !reduceMotion && !lowPower && !introFinished && tab == 0
     }
     private var introHolding: Bool { introPresented && !introSettling }
     @State private var tab = 0
@@ -92,7 +97,7 @@ struct Dashboard: View {
     }
     private var dashboardSample: OrbitDashboardTelemetry? {
         guard [.connected, .reasserting].contains(vpn.status), let sample = vpn.dashboardTelemetry,
-              (0...20).contains(Date().timeIntervalSince(sample.sampledAt)) else { return nil }
+              (0...Double(max(20, pollSeconds * 3))).contains(Date().timeIntervalSince(sample.sampledAt)) else { return nil }
         return sample
     }
     private var homeTunnelMemory: String {
@@ -132,10 +137,10 @@ struct Dashboard: View {
         guard let sample else { return }
         if let last = lastTelemetry, last.session == sample.session {
             let dt = sample.sampledAt.timeIntervalSince(last.sampledAt)
-            if dt > 0, sample.sentBytes >= last.sentBytes, sample.receivedBytes >= last.receivedBytes {
-                trafficRate = (Double(sample.sentBytes - last.sentBytes) + Double(sample.receivedBytes - last.receivedBytes)) / dt
-            }
-        } else { memoryHistory = []; pingHistory = []; trafficRate = 0 }
+            uploadRate = OrbitPerformancePolicy.rate(previous: last.sentBytes, current: sample.sentBytes, seconds: dt) ?? 0
+            downloadRate = OrbitPerformancePolicy.rate(previous: last.receivedBytes, current: sample.receivedBytes, seconds: dt) ?? 0
+            trafficRate = uploadRate + downloadRate
+        } else { memoryHistory = []; pingHistory = []; trafficRate = 0; uploadRate = 0; downloadRate = 0 }
         if let bytes = sample.memoryBytes {
             memoryHistory.append(Double(bytes) / 1_000_000)
             if memoryHistory.count > 30 { memoryHistory.removeFirst() }
@@ -272,14 +277,17 @@ struct Dashboard: View {
         .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
             thermalConstrained = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
         }
-        .task(id: homeStatusPolling) {
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name.NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+        .task(id: homeStatusPolling ? pollSeconds : 0) {
             guard homeStatusPolling else { return }
             var tick = 0
             while !Task.isCancelled && homeStatusPolling {
                 vpn.refreshDashboardTelemetry()
                 if tick % 3 == 0 { vpn.refreshTunnelStatus() }
                 tick += 1
-                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { break }
+                do { try await Task.sleep(nanoseconds: UInt64(pollSeconds) * 1_000_000_000) } catch { break }
             }
         }
         .task {
@@ -306,7 +314,7 @@ struct Dashboard: View {
             case .connected: history.record("VPN подключён"); vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus()
             case .connecting: history.record("Подключение")
             case .reasserting: history.record("Восстановление"); vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus()
-            case .disconnected: history.record("VPN отключён"); memoryHistory = []; pingHistory = []; lastTelemetry = nil; trafficRate = 0
+            case .disconnected: history.record("VPN отключён"); memoryHistory = []; pingHistory = []; lastTelemetry = nil; trafficRate = 0; uploadRate = 0; downloadRate = 0
             default: break
             }
         }
@@ -665,7 +673,7 @@ struct Dashboard: View {
     private var laboratoryContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Состояние туннеля").font(.title2.weight(.semibold))
-            Text("Фактические данные расширения · обновление каждые 3 сек").font(.caption).foregroundStyle(.secondary)
+            Text("Фактические данные расширения · обновление каждые \(pollSeconds) сек").font(.caption).foregroundStyle(.secondary)
             diagnosticRow("Статус iOS", vpn.label, "checkmark.shield")
             diagnosticRow("Пакетный мост", vpn.tunnelStatus.map { $0.bridgeConnected ? "Работает" : "Не активен" } ?? "Не подтверждён", "network")
             diagnosticRow("Движок", vpn.tunnelStatus.map { $0.engineRunning ? ($0.activeEngine ?? "Работает") : "Не запущен" } ?? "Не подтверждён", "cpu")
@@ -674,6 +682,14 @@ struct Dashboard: View {
             if let sample = dashboardSample { Text("Телеметрия: " + sample.sampledAt.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.secondary) }
             if let bytes = OrbitAppMemory.footprint() { diagnosticRow("Память приложения", String(format: "%.1f МБ", Double(bytes) / 1_000_000), "memorychip") }
             Button { vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus() } label: { Label("Обновить диагностику", systemImage: "arrow.clockwise").frame(maxWidth: .infinity).padding(12).orbitControl(18) }
+            diagnosticRow("Энергорежим", performanceConstrained ? "Экономия" : "Обычный", "battery.75")
+            diagnosticRow("Memory Guardian", memoryGuardianLabel, "memorychip")
+            if let interval = dashboardSample?.probeIntervalSeconds { diagnosticRow("Интервал TCP", "\(interval) сек", "timer") }
+            diagnosticRow("Доступность интернета", reachabilityLabel, "globe")
+            if let checked = metrics.exitCheckedAt { Text("Последняя внешняя проверка: " + checked.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.secondary) }
+            Text("Проверка внешнего IP не доказывает отсутствие утечек или исправность всех маршрутов. При ошибке автоматического отключения нет.").font(.caption2).foregroundStyle(.secondary)
+            Button { metrics.refreshExit(whileConnected: { vpn.status == .connected }) } label: { Label("Проверить интернет", systemImage: "network").frame(maxWidth: .infinity).padding(12).orbitControl(18) }.disabled(!connected || metrics.ipChecking)
+            if let reason = dashboardSample?.recoveryReason { Text("Восстановление: " + reason).font(.caption).foregroundStyle(.secondary) }
             telemetryMetric("ПАМЯТЬ", homeTunnelMemory, "МБ", "Физическая память процесса", memoryHistory, red)
             OrbitTelemetryGraph(samples: memoryHistory, color: red).frame(height: 85)
             if let peak = dashboardSample?.peakBytes { Text("Пик замеров: " + String(format: "%.1f МБ", Double(peak) / 1_000_000)).font(.caption).foregroundStyle(.secondary) }
@@ -683,9 +699,50 @@ struct Dashboard: View {
             if let sample = dashboardSample {
                 diagnosticRow("Отправлено", ByteCountFormatter.string(fromByteCount: Int64(clamping: sample.sentBytes), countStyle: .decimal), "arrow.up")
                 diagnosticRow("Получено", ByteCountFormatter.string(fromByteCount: Int64(clamping: sample.receivedBytes), countStyle: .decimal), "arrow.down")
-                diagnosticRow("Трафик", ByteCountFormatter.string(fromByteCount: Int64(max(0, trafficRate)), countStyle: .decimal) + "/с", "waveform.path")
+                diagnosticRow("Исходящая скорость", formatRate(uploadRate), "arrow.up")
+                diagnosticRow("Входящая скорость", formatRate(downloadRate), "arrow.down")
             } else { Text("Подключите VPN для получения показателей").font(.caption).foregroundStyle(.secondary) }
+            ShareLink(item: performanceReport) { Label("Поделиться диагностикой", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(12).orbitControl(18) }
+            Text("Отчёт не включает IP, адреса серверов, ссылки, ключи API или UUID профилей.").font(.caption2).foregroundStyle(.secondary)
         }.padding(18).orbitPanel(23)
+    }
+    private func formatRate(_ rate: Double) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(clamping: UInt64(min(max(0, rate.isFinite ? rate : 0), 1_000_000_000_000))), countStyle: .decimal) + "/с"
+    }
+    private var memoryGuardianLabel: String {
+        switch dashboardSample?.memoryState {
+        case .normal?: return "Стабильно"
+        case .elevated?: return "Рост ≥ 16 МиБ"
+        case .high?: return "Рост ≥ 32 МиБ"
+        default: return "Нет данных"
+        }
+    }
+    private var reachabilityLabel: String {
+        guard connected else { return "Нет соединения" }
+        if dashboardSample?.pathAvailable == false { return "Сетевой путь недоступен" }
+        if metrics.ipChecking { return "Проверка…" }
+        guard let date = metrics.exitCheckedAt, Date().timeIntervalSince(date) < 120, let reachable = metrics.exitReachable else { return "Не проверено / устарело" }
+        return reachable ? "Ответ внешнего сервиса" : "Нет ответа внешнего сервиса"
+    }
+    private var performanceReport: String {
+        let sample = dashboardSample
+        let status = vpn.tunnelStatus
+        return [
+            "ORBIT · диагностика Build 13",
+            "iOS VPN: " + vpn.label,
+            "Движок: " + (status?.activeEngine ?? "Не подтверждён"),
+            "Мост: " + (status.map { $0.bridgeConnected ? "Работает" : "Не активен" } ?? "Не подтверждён"),
+            "Память туннеля, МБ: " + homeTunnelMemory,
+            "Memory Guardian: " + memoryGuardianLabel,
+            "TCP, мс: " + homeTCPValue,
+            "Внешний ответ: " + reachabilityLabel,
+            "Энергорежим: " + (performanceConstrained ? "Экономия" : "Обычный"),
+            "Исходящая скорость: " + formatRate(uploadRate),
+            "Входящая скорость: " + formatRate(downloadRate),
+            "Восстановления: " + (status.map { String($0.recoveryCount) } ?? "—"),
+            "Причина: " + (sample?.recoveryReason ?? "—"),
+            "IPC: " + vpn.telemetryError + " " + vpn.statusTelemetryError
+        ].joined(separator: "\n")
     }
     private func finishIntro() {
         guard !introFinished, !introSettling else { return }
