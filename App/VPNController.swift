@@ -35,7 +35,7 @@ import Combine
             if manager == nil { try await load() }
             guard let manager = manager else { return }
             if [.connected, .connecting, .reasserting].contains(manager.connection.status) { manager.connection.stopVPNTunnel(); return }
-            guard link.hasPrefix("vless://") || link.hasPrefix("vmess://") else { errorMessage = "Import a VLESS or VMess link first"; return }
+            guard OrbitSettings.supportedLink(link) else { errorMessage = "Добавьте поддерживаемую подписку"; return }
             let config = NETunnelProviderProtocol()
             config.providerBundleIdentifier = try providerIdentifier()
             config.serverAddress = "ORBIT"
@@ -45,9 +45,9 @@ import Combine
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             guard let session = manager.connection as? NETunnelProviderSession else { throw NSError(domain: "ORBIT", code: 3) }
-            try session.startTunnel(options: ["serverLink": link as NSString])
+            try session.startTunnel(options: ["serverLink": link as NSString, "engine": (UserDefaults.standard.string(forKey: "orbit.engine") ?? "auto") as NSString, "routing": (UserDefaults.standard.string(forKey: "orbit.routing") ?? "smart") as NSString, "fallback": NSNumber(value: UserDefaults.standard.object(forKey: "orbit.fallback") as? Bool ?? true)])
             status = session.status
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = "Не удалось выполнить операцию VPN (\((error as NSError).code))" }
     }
     var label: String {
         switch status { case .connected: return "CONNECTED"; case .connecting, .reasserting: return "CONNECTING"; case .disconnecting: return "DISCONNECTING"; default: return "OFFLINE" }
