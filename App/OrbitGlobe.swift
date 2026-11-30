@@ -58,6 +58,10 @@ struct OrbitGlobe: UIViewRepresentable {
     var motion = true
     var celestial = false
     var glow = 0.65
+    var size = 1.0
+    var spinRate = 1.0
+    var frameRate = 60
+    var rebirthDuration = 2.5
     var markers: [OrbitMapMarker] = []
     var selected: UUID? = nil
     var interactive = true
@@ -88,6 +92,10 @@ struct OrbitGlobe: UIViewRepresentable {
         let rebirth = OrbitRebirth()
         var lastRebirthToken = 0
         var rimBaseOpacity: CGFloat = 0.65
+        var size = 1.0
+        var spinRate = 1.0
+        var frameRate = 60
+        var rebirthDuration = 2.5
         func startRebirth() {
             guard let view, let root = view.scene?.rootNode else { return }
             resumeWork?.cancel(); resumeWork = nil
@@ -96,7 +104,7 @@ struct OrbitGlobe: UIViewRepresentable {
             globe.removeAction(forKey: "inertia"); cloud.removeAction(forKey: "inertia")
             globe.eulerAngles = a; cloud.eulerAngles = b
             suspended = true
-            rebirth.start(root: root, globe: globe, cloud: cloud, rim: rim, markers: points, camera: view.pointOfView?.camera, rimOpacity: rimBaseOpacity) { [weak self] in
+            rebirth.start(root: root, globe: globe, cloud: cloud, rim: rim, markers: points, camera: view.pointOfView?.camera, rimOpacity: rimBaseOpacity, duration: rebirthDuration, fps: frameRate) { [weak self] in
                 guard let self else { return }
                 self.suspended = false
                 self.view?.isUserInteractionEnabled = self.interactive
@@ -131,8 +139,8 @@ struct OrbitGlobe: UIViewRepresentable {
                 globe.removeAction(forKey: "spin"); cloud.removeAction(forKey: "spin")
                 if rotation { globe.eulerAngles = a; cloud.eulerAngles = b }
                 if enabled {
-                    globe.runAction(.repeatForever(.rotateBy(x: 0,y: .pi*2,z: 0,duration: 110)), forKey: "spin")
-                    cloud.runAction(.repeatForever(.rotateBy(x: 0,y: .pi*2,z: 0,duration: 96)), forKey: "spin")
+                    globe.runAction(.repeatForever(.rotateBy(x: 0,y: .pi*2,z: 0,duration: 110 / spinRate)), forKey: "spin")
+                    cloud.runAction(.repeatForever(.rotateBy(x: 0,y: .pi*2,z: 0,duration: 96 / spinRate)), forKey: "spin")
                 }
                 rotation = enabled
             }
@@ -254,7 +262,8 @@ struct OrbitGlobe: UIViewRepresentable {
         view.rendersContinuously = false
         let camera = SCNNode(); camera.camera = SCNCamera()
         camera.camera?.usesOrthographicProjection = true
-        camera.camera?.orthographicScale = 1.18
+        c.size = size
+        camera.camera?.orthographicScale = 1.18 / size
         camera.position = SCNVector3(0,0,5)
         scene.rootNode.addChildNode(camera); view.pointOfView = camera
         let ambient = SCNNode(); ambient.light = SCNLight(); ambient.light?.type = .ambient
@@ -305,6 +314,14 @@ struct OrbitGlobe: UIViewRepresentable {
         view.accessibilityValue = powerValue
         view.accessibilityHint = "Двойное касание переключает VPN. Серверы доступны в меню локаций."
         view.accessibilityTraits = powerEnabled && !c.rebirth.running ? [.button] : [.button, .notEnabled]
+        let nextRate = OrbitAppearance.bound(spinRate, 0.25...3, fallback: 1)
+        if c.spinRate != nextRate { c.setSpin(false); c.spinRate = nextRate }
+        if !c.rebirth.running && c.size != size {
+            c.size = size
+            view.pointOfView?.camera?.orthographicScale = 1.18 / size
+        }
+        c.frameRate = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : min([30,60,120].contains(frameRate) ? frameRate : 60, UIScreen.main.maximumFramesPerSecond)
+        c.rebirthDuration = OrbitAppearance.bound(rebirthDuration, 1...4, fallback: 2.5)
         let strength = max(0,min(1,glow))
         c.surface.diffuse.intensity = celestial ? (connected ? 0.85 : 0.56) : (connected ? 0.65 : 0.43)
         c.surface.emission.intensity = celestial ? (connected ? 0.85 : 0.60) : 0.35
@@ -341,7 +358,7 @@ struct OrbitGlobe: UIViewRepresentable {
             if rebirthToken != 0 && motion && interactive && !ProcessInfo.processInfo.isLowPowerModeEnabled { c.startRebirth() }
         }
         c.setSpin(c.autoMotion && !c.suspended && !c.rebirth.running)
-        view.preferredFramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
+        view.preferredFramesPerSecond = c.frameRate
         view.setNeedsDisplay()
     }
     static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {

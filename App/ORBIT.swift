@@ -60,9 +60,16 @@ struct Dashboard: View {
     @AppStorage(OrbitAppearance.glowKey) private var glow = 0.65
     @AppStorage(OrbitAppearance.starsKey) private var stars = true
     @AppStorage(OrbitAppearance.motionKey) private var motion = true
+    @AppStorage("orbit.studio.planetSize") private var planetSize = 1.0
+    @AppStorage("orbit.studio.spinRate") private var spinRate = 1.0
+    @AppStorage("orbit.studio.fps") private var frameRate = 60
+    @AppStorage("orbit.studio.rebirthDuration") private var rebirthDuration = 2.5
+    @AppStorage("orbit.studio.starDensity") private var starDensity = 1.0
+    @AppStorage("orbit.studio.panelOpacity") private var panelOpacity = 0.018
+    @AppStorage("orbit.studio.outlineWidth") private var outlineWidth = 0.5
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var appearance: OrbitAppearance {
-        .init(theme: OrbitTheme(rawValue: themeName) ?? .darkViolet, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled)
+        .init(theme: OrbitTheme(rawValue: themeName) ?? .darkViolet, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled, planetSize: planetSize, spinRate: spinRate, fps: frameRate, rebirthDuration: rebirthDuration, density: starDensity, panelOpacity: panelOpacity, outlineWidth: outlineWidth)
     }
     @AppStorage("orbit.studio.intro") private var introEnabled = true
     @State private var introFinished = false
@@ -173,7 +180,7 @@ struct Dashboard: View {
                         VStack(spacing: 0) {
                             homeHeader.opacity(introHolding ? 0 : 1)
                             Spacer(minLength: 0)
-                            OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active && !expandedLocations && !showIntelligence && !showStealthSurf && !showImport && !showSubscriptions && !showEngine && !showNetworkSettings && !showTransport && !showAdaptive && !showSecurity && !showStudio && !showHistory, celestial: appearance.theme == .celestial, glow: appearance.intensity, markers: introHolding ? [] : mapMarkers, selected: globeFocus, interactive: !introPresented && !expandedLocations, rebirthToken: rebirthToken, powerEnabled: globePowerEnabled, powerLabel: active ? "Отключить VPN" : "Подключить VPN", powerValue: globeStatus, onPower: toggleGlobeVPN, onInteract: { globeFocus = nil }, onSelect: { id in store.selected = id; globeFocus = id })
+                            OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active && !expandedLocations && !showIntelligence && !showStealthSurf && !showImport && !showSubscriptions && !showEngine && !showNetworkSettings && !showTransport && !showAdaptive && !showSecurity && !showStudio && !showHistory, celestial: appearance.theme == .celestial, glow: appearance.intensity, size: appearance.size, spinRate: appearance.speed, frameRate: appearance.fps, rebirthDuration: appearance.duration, markers: introHolding ? [] : mapMarkers, selected: globeFocus, interactive: !introPresented && !expandedLocations, rebirthToken: rebirthToken, powerEnabled: globePowerEnabled, powerLabel: active ? "Отключить VPN" : "Подключить VPN", powerValue: globeStatus, onPower: toggleGlobeVPN, onInteract: { globeFocus = nil }, onSelect: { id in store.selected = id; globeFocus = id })
                                 .frame(height: globeHeight)
                                 .background { Circle().strokeBorder(Color(red: 0.58, green: 0.70, blue: 0.86).opacity(0.18 * appearance.intensity), lineWidth: 7).blur(radius: 17).padding(globeHeight * 0.10).allowsHitTesting(false) }
                                 .scaleEffect(introHolding ? 1.04 : 1)

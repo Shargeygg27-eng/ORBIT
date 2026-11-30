@@ -25,6 +25,7 @@ struct OrbitTapStyle: ButtonStyle {
     }
 }
 struct OrbitClearSurface: ViewModifier {
+    @Environment(\.orbitAppearance) private var appearance
     @Environment(\.orbitSettingsGlass) private var settingsGlass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     var radius: CGFloat
@@ -32,13 +33,13 @@ struct OrbitClearSurface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.background {
             if settingsGlass {
-                shape.fill(Color.white.opacity(reduceTransparency ? 0.10 : 0.018))
+                shape.fill(Color.white.opacity(reduceTransparency ? max(0.10, appearance.panelFill) : appearance.panelFill))
             } else {
                 shape.fill(.ultraThinMaterial)
             }
         }
         .overlay {
-            shape.strokeBorder(Color.white.opacity(settingsGlass ? 0.20 : 0.14), lineWidth: settingsGlass ? 0.5 : 0.65)
+            shape.strokeBorder(Color.white.opacity(settingsGlass ? 0.20 : 0.14), lineWidth: settingsGlass ? appearance.borderWidth : 0.65)
                 .allowsHitTesting(false)
         }
         .contentShape(shape)
@@ -101,14 +102,15 @@ extension View {
     }
 }
 private struct OrbitOutlineListRow: ViewModifier {
+    @Environment(\.orbitAppearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
         content.listRowBackground(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(reduceTransparency ? 0.10 : 0.018))
+                .fill(Color.white.opacity(reduceTransparency ? max(0.10, appearance.panelFill) : appearance.panelFill))
                 .overlay {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: appearance.borderWidth)
                 }
         ).listRowSeparatorTint(Color.white.opacity(0.08))
     }

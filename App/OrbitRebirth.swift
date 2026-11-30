@@ -27,17 +27,19 @@ final class OrbitRebirth: NSObject {
     private weak var camera: SCNCamera?
     private var savedScale: Double = 1.18
     private var savedRim: CGFloat = 1
+    private var duration = 2.5
     private var finish: (() -> Void)?
     private var mesh: SCNNode?
     var running: Bool { link != nil }
 
     func start(root: SCNNode, globe: SCNNode, cloud: SCNNode, rim: SCNNode,
-               markers: SCNNode, camera: SCNCamera?, rimOpacity: CGFloat,
+               markers: SCNNode, camera: SCNCamera?, rimOpacity: CGFloat, duration: Double = 2.5, fps: Int = 60,
                completion: @escaping () -> Void) {
         stop()
         self.globe = globe; self.cloud = cloud; self.rim = rim; self.markers = markers
         self.camera = camera; savedScale = camera?.orthographicScale ?? 1.18
         savedRim = rimOpacity; finish = completion
+        self.duration = OrbitAppearance.bound(duration, 1...4, fallback: 2.5)
         let node: SCNNode
         if let mesh { node = mesh } else { node = Self.makeCloud(); mesh = node }
         node.transform = globe.presentation.transform
@@ -50,7 +52,7 @@ final class OrbitRebirth: NSObject {
         markers.isHidden = true
         started = nil
         let display = CADisplayLink(target: self, selector: #selector(frame(_:)))
-        display.preferredFramesPerSecond = 60
+        display.preferredFramesPerSecond = fps
         link = display
         display.add(to: .main, forMode: .common)
     }
@@ -62,7 +64,7 @@ final class OrbitRebirth: NSObject {
 
     @objc private func frame(_ display: CADisplayLink) {
         if started == nil { started = display.timestamp }
-        let t = display.timestamp - (started ?? display.timestamp)
+        let t = (display.timestamp - (started ?? display.timestamp)) * 2.5 / duration
         if t >= 2.5 { stop(); return }
         guard let particle, let m = particle.morpher else { stop(); return }
         var burst = 0.0, swirl = 0.0, returnArc = 0.0
