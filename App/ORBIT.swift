@@ -13,6 +13,10 @@ struct Dashboard: View {
     @StateObject private var store = ServerStore()
     @StateObject private var metrics = NetworkMetrics()
     @StateObject private var vpn = VPNController()
+    @StateObject private var adaptive = OrbitAdaptive()
+    @AppStorage("orbit.adaptive.mode") private var adaptiveMode = OrbitAdaptiveRank.Mode.stability.rawValue
+    @AppStorage("orbit.adaptive.autoSelect") private var autoSelect = false
+    @State private var showAdaptive = false
     @State private var tab = 0
     @State private var showImport = false
     @State private var showStealthSurf = false
@@ -45,14 +49,19 @@ struct Dashboard: View {
                                 HStack(spacing: 14) {
                                     Button {
                                         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-                                        Task { await vpn.toggle(link: store.link) }
+                                        Task {
+                                            if !active && autoSelect, let best = store.recommended(mode: .init(rawValue: adaptiveMode) ?? .stability) {
+                                                store.selected = best.id
+                                            }
+                                            await vpn.toggle(link: store.link)
+                                        }
                                     } label: {
                                         Image(systemName: "power")
                                             .font(.system(size: 29, weight: .light))
                                             .frame(width: 76, height: 76)
                                             .orbitGlass()
                                             .shadow(color: .white.opacity(connected ? 0.45 : 0.06), radius: 15)
-                                    }.accessibilityLabel(active ? "Отключить" : "Подключить")
+                                    }.accessibilityLabel(active ? "Отключить" : "Подключить").disabled(adaptive.busy && !active)
                                     Button { tab = 1 } label: {
                                         HStack(spacing: 12) {
                                             Image(systemName: "server.rack").font(.system(size: 23, weight: .light))
@@ -72,6 +81,7 @@ struct Dashboard: View {
                         ScrollView {
                             VStack(spacing: 12) {
                                 Text("Серверы").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                                Button { showAdaptive = true } label: { Label("ORBIT Adaptive", systemImage: "waveform.path.ecg").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 Button { showImport = true } label: { Label("Добавить подписку", systemImage: "plus.circle").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 #if canImport(StealthSurfConnect)
                                 Button { showStealthSurf = true } label: { Label("StealthSurf", systemImage: "network").frame(maxWidth: .infinity).padding().orbitGlass() }
@@ -87,6 +97,7 @@ struct Dashboard: View {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
                                 Text("Настройки").font(.title2.bold())
+                                Button { showAdaptive = true } label: { Label("ORBIT Adaptive", systemImage: "waveform.path.ecg").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Button { showNetworkSettings = true } label: { Label("Сеть и маршрутизация", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Button { showSecurity = true } label: { Label("Security Center", systemImage: "shield.lefthalf.filled").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Text("Диагностика").font(.headline)
@@ -121,6 +132,7 @@ struct Dashboard: View {
             }
         }
         #endif
+        .sheet(isPresented: $showAdaptive) { OrbitAdaptiveView(store: store, vpn: vpn, adaptive: adaptive) }
         .sheet(isPresented: $showSecurity) { OrbitSecurityView(store: store, vpn: vpn) }
         .sheet(isPresented: $showNetworkSettings) { OrbitNetworkSettingsView() }
         .sheet(isPresented: $showImport) {

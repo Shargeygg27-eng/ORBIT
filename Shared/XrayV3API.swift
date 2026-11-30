@@ -60,6 +60,16 @@ struct XrayV3API {
         return value
     }
 
+    struct ProbeItem: Encodable { let xrayJson: String; let outboundTag: String }
+    struct ProbeResult: Decodable { let success: Bool; let delay: Int }
+    private struct ProbeRequest: Encodable { let configs: [ProbeItem]; let timeout: Int; let url: String }
+    private struct ProbeResponse: Decodable { let results: [ProbeResult] }
+    func probe(_ items: [ProbeItem]) throws -> [ProbeResult] {
+        let response = try call("pingBatch", ProbeRequest(configs: items, timeout: 6, url: "https://www.gstatic.com/generate_204"), as: ProbeResponse.self)
+        guard response.results.count == items.count else { throw Failure.invalidResponse }
+        return response.results
+    }
+
     func version() throws -> String {
         try call("xrayVersion", Empty(), as: Version.self).version
     }

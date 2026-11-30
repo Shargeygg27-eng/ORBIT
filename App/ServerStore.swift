@@ -5,6 +5,7 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     var id = UUID()
     let link: String
     var stealthSurfConfigID: Int? = nil
+    var probeSamples: [OrbitProbeSample]? = nil
     var name: String {
         if let fragment = URLComponents(string: link)?.fragment, !fragment.isEmpty { return fragment }
         if link.hasPrefix("vmess://"), let data = ServerStore.decode64(String(link.dropFirst(8))), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return obj["ps"] as? String ?? obj["add"] as? String ?? "VMess" }
@@ -45,13 +46,29 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         let link = try OrbitProfile.single(link)
         var next = servers
         if let index = next.firstIndex(where: { $0.stealthSurfConfigID == configID }) {
-            next[index] = OrbitServer(id: next[index].id, link: link, stealthSurfConfigID: configID)
+            let previous = next[index]
+            next[index] = OrbitServer(id: previous.id, link: link, stealthSurfConfigID: configID, probeSamples: previous.link == link ? previous.probeSamples : nil)
         } else {
             next.append(OrbitServer(link: link, stealthSurfConfigID: configID))
         }
         try persist(next)
         servers = next
         selected = next.first(where: { $0.stealthSurfConfigID == configID })?.id
+    }
+    func recordProbe(id: UUID, testedLink: String, delay: Int?) throws {
+        guard let index = servers.firstIndex(where: { $0.id == id && $0.link == testedLink }) else { return }
+        var next = servers
+        var samples = next[index].probeSamples ?? []
+        samples.append(OrbitProbeSample(date: Date(), delay: delay))
+        next[index].probeSamples = Array(samples.suffix(5))
+        try persist(next)
+        servers = next
+    }
+    func recommended(mode: OrbitAdaptiveRank.Mode) -> OrbitServer? {
+        servers.compactMap { server -> (OrbitServer, Double)? in
+            guard let score = OrbitAdaptiveRank.score(server.probeSamples ?? [], mode: mode) else { return nil }
+            return (server, score)
+        }.min(by: { $0.1 < $1.1 })?.0
     }
     func add(_ input: String) async {
         guard !busy, vaultAvailable else { return }

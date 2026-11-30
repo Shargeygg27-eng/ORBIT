@@ -25,6 +25,9 @@ targets:
     dependencies:
       - target: OrbitTunnel
       - package: StealthSurfConnect
+      - framework: Frameworks/OrbitCore.xcframework
+        embed: false
+      - sdk: libresolv.tbd
   OrbitTunnel:
     type: app-extension
     platform: iOS

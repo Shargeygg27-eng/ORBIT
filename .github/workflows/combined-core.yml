@@ -99,6 +99,8 @@ jobs:
           "$RUNNER_TEMP/network-checks"
           swiftc Shared/OrbitRecoveryPolicy.swift CoreBuild/RecoveryChecks.swift -o "$RUNNER_TEMP/recovery-checks"
           "$RUNNER_TEMP/recovery-checks"
+          swiftc Shared/OrbitAdaptiveRank.swift CoreBuild/AdaptiveChecks.swift -o "$RUNNER_TEMP/adaptive-checks"
+          "$RUNNER_TEMP/adaptive-checks"
       - name: Generate project and resolve packages
         working-directory: orbit-app
         run: |

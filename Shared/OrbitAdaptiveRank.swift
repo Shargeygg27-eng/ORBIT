@@ -1,0 +1,24 @@
+import Foundation
+
+struct OrbitProbeSample: Codable, Hashable {
+    let date: Date
+    let delay: Int?
+}
+
+enum OrbitAdaptiveRank {
+    enum Mode: String, CaseIterable, Identifiable {
+        case speed, stability
+        var id: String { rawValue }
+        var title: String { self == .speed ? "Скорость" : "Стабильность" }
+    }
+    static func score(_ samples: [OrbitProbeSample], mode: Mode, now: Date = Date()) -> Double? {
+        let recent = samples.filter { now.timeIntervalSince($0.date) >= 0 && now.timeIntervalSince($0.date) <= 900 }
+        guard let last = recent.last, let delay = last.delay, delay >= 0 else { return nil }
+        let valid = recent.compactMap(\.delay).filter { $0 >= 0 }
+        guard !valid.isEmpty else { return nil }
+        if mode == .speed { return Double(delay) }
+        let mean = Double(valid.reduce(0, +)) / Double(valid.count)
+        let ratio = Double(valid.count) / Double(recent.count)
+        return mean + (1 - ratio) * 2000 + Double(5 - min(5, recent.count)) * 30
+    }
+}

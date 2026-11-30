@@ -1,0 +1,56 @@
+import SwiftUI
+import NetworkExtension
+
+struct OrbitAdaptiveView: View {
+    @ObservedObject var store: ServerStore
+    @ObservedObject var vpn: VPNController
+    @ObservedObject var adaptive: OrbitAdaptive
+    @AppStorage("orbit.adaptive.mode") private var mode = OrbitAdaptiveRank.Mode.stability.rawValue
+    @AppStorage("orbit.adaptive.autoSelect") private var autoSelect = false
+    @Environment(\.dismiss) private var dismiss
+    private var selectedMode: OrbitAdaptiveRank.Mode { .init(rawValue: mode) ?? .stability }
+    private var offline: Bool { [.invalid, .disconnected].contains(vpn.status) }
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Подбор") {
+                    Picker("Приоритет", selection: $mode) {
+                        ForEach(OrbitAdaptiveRank.Mode.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    Toggle("Автоподбор при подключении", isOn: $autoSelect)
+                    Text("Использует только успешные проверки не старше 15 минут. Если подходящих результатов нет, остаётся выбранный вручную сервер.").font(.caption)
+                    if let best = store.recommended(mode: selectedMode) {
+                        LabeledContent("Рекомендация", value: best.name)
+                        Button("Выбрать рекомендованный") { store.selected = best.id }
+                            .disabled(!offline || adaptive.busy)
+                    } else { Text("Нет свежих успешных проверок.").foregroundStyle(.secondary) }
+                }
+                Section("Проверка через Xray") {
+                    Text("При отключённом ORBIT выполняет HTTPS-запрос к www.gstatic.com через каждый прокси. Серверы StealthSurf проверяются наравне с другими. Это не ICMP-пинг.").font(.caption)
+                    if adaptive.busy {
+                        ProgressView(value: Double(adaptive.completed), total: Double(max(1, adaptive.total)))
+                        Text("\(adaptive.completed) из \(adaptive.total)")
+                        Button("Остановить") { adaptive.cancel() }
+                    } else {
+                        Button("Проверить серверы") { adaptive.scan(store: store, vpn: vpn) }
+                            .disabled(!offline || !store.vaultAvailable || store.servers.isEmpty)
+                    }
+                    if !adaptive.message.isEmpty { Text(adaptive.message).font(.caption) }
+                }
+                Section("Серверы") {
+                    ForEach(store.servers) { server in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(server.name).lineLimit(1)
+                            Text(server.stealthSurfConfigID == nil ? "Импорт" : "StealthSurf").font(.caption)
+                            if let sample = server.probeSamples?.last {
+                                Text(sample.delay.map { "\($0) мс" } ?? "Проверка не прошла")
+                                Text(sample.date.formatted(date: .omitted, time: .shortened)).font(.caption2)
+                            } else { Text("Не проверялся").font(.caption) }
+                        }
+                    }
+                }
+            }.navigationTitle("ORBIT Adaptive")
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+        }.preferredColorScheme(.dark)
+    }
+}
