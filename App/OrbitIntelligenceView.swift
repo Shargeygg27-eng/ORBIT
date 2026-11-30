@@ -204,7 +204,7 @@ struct OrbitIntelligenceView: View {
         switch topic {
         case .memory:
             if let bytes = info?.memoryFootprintBytes {
-                let peak = info?.memorySampledPeakBytes.map(memoryLabel) ?? "—"
+                let peak = (info?.memorySampledPeakBytes).map { memoryLabel($0) } ?? "—"
                 response = english ? "Tunnel process: " + memoryLabel(bytes) + ". Sampled peak: " + peak + ". Includes the engine and bridge." : "Сейчас туннель занимает " + memoryLabel(bytes) + ". Пик замеров: " + peak + ". Это память всего VPN-расширения, включая ядро и мост."
             } else { response = english ? "No recent tunnel memory reading. Connect and refresh status." : "Свежего замера памяти нет. Подключись и запроси состояние туннеля." }
         case .bridge:
@@ -212,7 +212,7 @@ struct OrbitIntelligenceView: View {
             response = english ? "Active bridge: " + active + ". HEV is experimental; ORBIT can fall back to Outline after a detected failure." : "Активный мост: " + active + ". HEV экспериментальный. При обнаруженном отказе ORBIT может перейти на Outline. Если пакеты не проходят, попробуй Outline вручную."
         case .mtu:
             let value = info?.mtu ?? settings?.mtu
-            response = english ? "MTU controls packet size. Current or saved base MTU: " + (value.map(String.init) ?? "—") + ". Per-network settings take effect on the next session." : "MTU задаёт размер пакетов. Активный или базовый сохранённый MTU: " + (value.map(String.init) ?? "—") + ". Отдельные настройки Wi-Fi и мобильной сети применяются при следующем подключении."
+            response = english ? "MTU controls packet size. Current or saved base MTU: " + (value.map { String($0) } ?? "—") + ". Per-network settings take effect on the next session." : "MTU задаёт размер пакетов. Активный или базовый сохранённый MTU: " + (value.map { String($0) } ?? "—") + ". Отдельные настройки Wi-Fi и мобильной сети применяются при следующем подключении."
         case .recovery:
             if let info {
                 response = english ? "Recovery attempts: \(info.recoveryCount). Local engine and bridge checks do not prove internet access." : "Попыток восстановления: \(info.recoveryCount). " + (info.recovering ? "Восстановление идёт." : "Сейчас восстановление не выполняется.") + " Проверка ядра и моста не подтверждает доступность интернета."

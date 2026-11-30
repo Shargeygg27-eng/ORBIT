@@ -39,7 +39,7 @@ struct OrbitClearSurface: ViewModifier {
             }
         }
         .overlay {
-            shape.strokeBorder(Color.white.opacity(settingsGlass ? 0.20 : 0.14), lineWidth: settingsGlass ? appearance.borderWidth : 0.65)
+            shape.strokeBorder(Color.white.opacity(settingsGlass ? 0.20 : 0.14), lineWidth: (settingsGlass || appearance.economy) ? appearance.borderWidth : 0.65)
                 .allowsHitTesting(false)
         }
         .contentShape(shape)
@@ -112,14 +112,14 @@ private struct OrbitOutlineListRow: ViewModifier {
     @Environment(\.orbitAppearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
+        // Keep native inset-grouped section clipping and row actions.
+        // Continuous side rules replace separate rounded outlines on every row.
         content.listRowBackground(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white.opacity(reduceTransparency ? max(0.10, appearance.panelFill) : appearance.panelFill))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: appearance.borderWidth)
-                }
-        ).listRowSeparatorTint(Color.white.opacity(0.08))
+            Color.white.opacity(reduceTransparency ? max(0.10, appearance.panelFill) : appearance.panelFill)
+                .overlay(alignment: .leading) { Rectangle().fill(Color.white.opacity(0.14)).frame(width: appearance.borderWidth).allowsHitTesting(false) }
+                .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.14)).frame(width: appearance.borderWidth).allowsHitTesting(false) }
+        ).listRowSeparatorTint(Color.white.opacity(0.12))
+            .listSectionSeparatorTint(Color.white.opacity(0.14))
     }
 }
 struct OrbitActionTile: View {

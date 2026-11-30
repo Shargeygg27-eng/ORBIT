@@ -91,19 +91,25 @@ enum OrbitSmallTalk {
             .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'")).inverted)
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
-    static let phraseCount = Set(entries.flatMap { ($0.ru + "|" + $0.en).split(separator: "|").map { normalize(String($0)) } }).count
-    static func reply(_ text: String) -> (label: String, text: String)? {
-        guard !text.contains("://"), !text.lowercased().contains("stlth_"), !text.contains("{"), !text.contains("}") else { return nil }
-        let key = normalize(text)
+    private static let phraseIndex: [String: (label: String, replies: [String])] = {
+        var result: [String: (label: String, replies: [String])] = [:]
         for entry in entries {
-            if entry.ru.split(separator: "|").contains(where: { normalize(String($0)) == key }) {
-                return (entry.ruLabel, entry.ruReplies.randomElement() ?? entry.ruReplies[0])
+            for word in entry.ru.split(separator: "|") {
+                let key = normalize(String(word))
+                if result[key] == nil { result[key] = (entry.ruLabel, entry.ruReplies) }
             }
-            if entry.en.split(separator: "|").contains(where: { normalize(String($0)) == key }) {
-                return (entry.enLabel, entry.enReplies.randomElement() ?? entry.enReplies[0])
+            for word in entry.en.split(separator: "|") {
+                let key = normalize(String(word))
+                if result[key] == nil { result[key] = (entry.enLabel, entry.enReplies) }
             }
         }
-        return nil
+        return result
+    }()
+    static let phraseCount = phraseIndex.count
+    static func reply(_ text: String) -> (label: String, text: String)? {
+        guard !text.contains("://"), !text.lowercased().contains("stlth_"), !text.contains("{"), !text.contains("}"),
+              let entry = phraseIndex[normalize(text)], let reply = entry.replies.randomElement() else { return nil }
+        return (entry.label, reply)
     }
 }
 

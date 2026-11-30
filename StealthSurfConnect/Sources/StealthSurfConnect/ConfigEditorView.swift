@@ -27,7 +27,11 @@ struct ConfigEditorView: View {
     @State private var busy = false
     @State private var message = ""
     @State private var connection: String?
-    private let accent = Color(red: 0.88, green: 0.045, blue: 0.11)
+    @AppStorage("orbit.studio.accent") private var accentName = "red"
+    @AppStorage("orbit.studio.panelOpacity") private var panelOpacity = 0.018
+    @AppStorage("orbit.studio.outlineWidth") private var outlineWidth = 0.5
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var accent: Color { OrbitConnectPalette.accent(accentName) }
     private var xrayProtocol: Bool { ["vless","trojan","trojan-2901","vless-2410"].contains(proto) }
     private var displayedProtocol: String {
         if proto == "vless-2410" { return "vless" }
@@ -240,8 +244,8 @@ struct ConfigEditorView: View {
     private var ruleDivider: some View { Rectangle().fill(.white.opacity(0.13)).frame(height: 1).padding(.horizontal, 12) }
     private func glassSurface(_ radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return shape.fill(Color.white.opacity(0.018))
-            .overlay(shape.strokeBorder(.white.opacity(0.20), lineWidth: 0.5))
+        return shape.fill(Color.white.opacity(reduceTransparency ? max(0.10, OrbitConnectPalette.fill(panelOpacity)) : OrbitConnectPalette.fill(panelOpacity)))
+            .overlay(shape.strokeBorder(.white.opacity(0.20), lineWidth: OrbitConnectPalette.width(outlineWidth)))
             .allowsHitTesting(false)
     }
     private func tag(_ title: String, color: Color) -> some View {

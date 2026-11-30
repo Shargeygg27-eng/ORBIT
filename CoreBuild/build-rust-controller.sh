@@ -6,11 +6,11 @@ ROOT="${SRCROOT:?}"
 OUT="${DERIVED_FILE_DIR:?}/libOrbitController.a"
 WORK="${DERIVED_FILE_DIR}/orbit-controller"
 mkdir -p "$WORK"
-# Run the dependency-free decision-layer tests on the build host first.
-rustc --edition=2021 --test "$ROOT/RustController/src/lib.rs" -o "$WORK/controller-tests"
+# Xcode sets SDKROOT to the iOS SDK; explicitly use macOS for host tests.
+HOST_SDK="$(xcrun --sdk macosx --show-sdk-path)"
+SDKROOT="$HOST_SDK" MACOSX_DEPLOYMENT_TARGET=13.0 rustc --edition=2021 --test "$ROOT/RustController/src/lib.rs" -o "$WORK/controller-tests"
 "$WORK/controller-tests"
 # Host-only Swift checks. No rebuilding of the cached Go or HEV frameworks.
-HOST_SDK="$(xcrun --sdk macosx --show-sdk-path)"
 xcrun --sdk macosx swiftc -sdk "$HOST_SDK" -target "$(uname -m)-apple-macosx13.0" \
     "$ROOT/Shared/OrbitProfile.swift" "$ROOT/Shared/OrbitTransportOptions.swift" \
     "$ROOT/Shared/OrbitNetworkSettings.swift" "$ROOT/Shared/OrbitNativeProfile.swift" \
