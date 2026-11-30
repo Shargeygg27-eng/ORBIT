@@ -16,6 +16,7 @@ struct OrbitSecurityView: View {
                     VStack(spacing: 9) { Image(systemName: "shield.lefthalf.filled").font(.system(size: 38, weight: .ultraLight)).foregroundStyle(Color(red: 0.82, green: 0.74, blue: 0.96)); Text(vpn.label).font(.title3.weight(.light)); Text("Состояние защиты подтверждается отдельной проверкой").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.vertical, 12)
                 }.orbitListRows()
                 Section("Хранилище") {
+                    LabeledContent("ORBIT SHIELD", value: "Проверка ресурсов при запуске VPN")
                     LabeledContent("Профили AES-GCM", value: store.vaultAvailable ? "Доступно" : "Недоступно")
                     Text("Ключ AES-256 хранится в Keychain устройства. Профили не синхронизируются через iCloud.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -34,7 +35,9 @@ struct OrbitSecurityView: View {
                 Section("Активное соединение") {
                     LabeledContent("Статус iOS", value: vpn.label)
                     if (vpn.status == .connected || vpn.status == .reasserting), let info = vpn.tunnelStatus {
-                        LabeledContent("Версия Xray", value: info.version ?? "Не определена")
+                        LabeledContent("Активное ядро", value: info.activeEngine ?? "Не определено")
+                        LabeledContent("Версия ядра", value: info.version ?? "Не определена")
+                        LabeledContent("Smart Routing", value: info.smartRouting == true ? "Включён" : "Выключен")
                         LabeledContent("Сетевой мост", value: info.bridge)
                         LabeledContent("Ядро запущено", value: info.engineRunning ? "Да" : "Нет")
                         LabeledContent("Мост подключён", value: info.bridgeConnected ? "Да" : "Нет")

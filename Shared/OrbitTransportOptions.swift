@@ -4,7 +4,7 @@ import Foundation
 /// REALITY key is replaced. Incompatible transports retain their original settings.
 struct OrbitTransportOptions: Codable, Equatable {
     enum Fingerprint: String, Codable, CaseIterable, Identifiable {
-        case profile, chrome, firefox, safari
+        case profile, chrome, firefox, safari, random
         var id: String { rawValue }
     }
     enum Mux: String, Codable, CaseIterable, Identifiable {
@@ -16,9 +16,10 @@ struct OrbitTransportOptions: Codable, Equatable {
     var fragmentation = false
     var xhttpPadding = false
     var xhttpXmux = false
+    var grpcMultiMode: Bool? = nil
     var isDefault: Bool { self == Self() }
     var revision: String? {
-        isDefault ? nil : [fingerprint.rawValue, mux.rawValue, String(fragmentation), String(xhttpPadding), String(xhttpXmux)].joined(separator: ":")
+        isDefault ? nil : [fingerprint.rawValue, mux.rawValue, String(fragmentation), String(xhttpPadding), String(xhttpXmux), String(grpcMultiMode ?? false)].joined(separator: ":")
     }
 
     /// Returns only the effective proxy and optional internal dialer dependency.
@@ -65,6 +66,11 @@ struct OrbitTransportOptions: Codable, Equatable {
             }
             if stream["xhttpSettings"] != nil { stream["xhttpSettings"] = http }
             else { stream["splithttpSettings"] = http }
+        }
+        if let multi = grpcMultiMode, network == "grpc" {
+            var grpc = stream["grpcSettings"] as? [String: Any] ?? [:]
+            grpc["multiMode"] = multi
+            stream["grpcSettings"] = grpc
         }
         var dependency: [String: Any]?
         if fragmentation && tcpTLS {

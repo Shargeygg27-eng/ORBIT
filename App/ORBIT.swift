@@ -190,9 +190,9 @@ struct Dashboard: View {
                                 VStack(spacing: 0) {
                                     quick("ORBIT Adaptive", "waveform.path.ecg", autoSelect ? "Вкл." : "Выкл.") { showAdaptive = true }
                                     Divider().opacity(0.23)
-                                    quick("Сетевой движок", "cpu", OrbitNetworkSettings.load().effectiveBridge.title) { showEngine = true }
+                                    quick("VPN-ядро", "cpu", OrbitNetworkSettings.load().effectiveEngine.title) { showEngine = true }
                                     Divider().opacity(0.23)
-                                    quick("ORBIT Transport", "point.3.connected.trianglepath.dotted", "") { showTransport = true }
+                                    quick("Дополнительные параметры", "point.3.connected.trianglepath.dotted", "") { showTransport = true }
                                     Divider().opacity(0.23)
                                     quick("Сеть и маршрутизация", "slider.horizontal.3", "") { showNetworkSettings = true }
                                 }.padding(.horizontal, 12).orbitPanel()
@@ -225,7 +225,16 @@ struct Dashboard: View {
                                 if let date = metrics.measuredAt { Text("Измерено: " + date.formatted(date: .omitted, time: .standard)).font(.caption2) }
                                 Text("HTTP-проверки не являются ICMP-пингом или измерением потери пакетов.").font(.caption2).foregroundStyle(.secondary)
                                 Text(metrics.message).font(.caption)
-                                Text("ORBIT • Xray").foregroundStyle(.secondary)
+                                sectionTitle("ИНФОРМАЦИЯ")
+                                VStack(spacing: 0) {
+                                    HStack { Text("Версия Xray"); Spacer(); Text("Ferrum " + (Bundle.main.object(forInfoDictionaryKey: "OrbitFerrumVersion") as? String ?? "—")).foregroundStyle(.secondary) }.frame(minHeight: 44)
+                                    Divider().opacity(0.23)
+                                    HStack { Text("Версия приложения"); Spacer(); Text("ORBIT " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")).foregroundStyle(.secondary) }.frame(minHeight: 44)
+                                    Divider().opacity(0.23)
+                                    Link(destination: URL(string: "https://t.me/sharleeey")!) {
+                                        HStack { Text("Telegram"); Spacer(); Text("@sharleeey").foregroundStyle(.secondary); Image(systemName: "chevron.right").font(.caption2) }.frame(minHeight: 44)
+                                    }
+                                }.font(.system(size: 13)).padding(.horizontal, 12).orbitPanel()
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }

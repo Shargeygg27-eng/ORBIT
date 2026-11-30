@@ -1,13 +1,13 @@
-name: Combined Xray core
+name: ORBIT Singularity 1.0.0
 # Singularity startup, local touch-driven globe and compact diagnostic panel.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
   push:
-    branches: [orbit-premium]
+    branches: [orbit-singularity-1.0]
     paths: ['.github/workflows/combined-core.yml']
 concurrency:
-  group: orbit-premium-build
+  group: orbit-singularity-1.0-build
   cancel-in-progress: true
 jobs:
   combined-and-build:
@@ -200,6 +200,11 @@ jobs:
           "$RUNNER_TEMP/transport-checks"
           swiftc Shared/OrbitProfile.swift Shared/OrbitAssistantSubscription.swift CoreBuild/AssistantSubscriptionChecks.swift -o "$RUNNER_TEMP/assistant-checks"
           "$RUNNER_TEMP/assistant-checks"
+      - name: Fetch Ferrum license
+        run: |
+          mkdir -p orbit-app/App/Ferrum-Licenses
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/aimalygin/xray-rust/v0.10.1/LICENSE -o orbit-app/App/Ferrum-Licenses/LICENSE.txt
+          printf '%s\n' 'Ferrum 0.10.1 (MPL-2.0): https://github.com/aimalygin/xray-rust/tree/v0.10.1' 'SDK: https://github.com/aimalygin/xray-rust-mobile/tree/v0.10.1' > orbit-app/App/Ferrum-Licenses/SOURCE.txt
       - name: Generate project and resolve packages
         working-directory: orbit-app
         run: |
@@ -221,13 +226,13 @@ jobs:
             cp "$RUNNER_TEMP/orbit-geo/"{geoip.dat,geosite.dat,orbit-geo-catalog.json} "$DEST/"
           done
           ditto "$RUNNER_TEMP/hev-ios-bundle/licenses" "Payload/ORBIT.app/HEV-Licenses"
-          /usr/bin/zip -qry ORBIT-xray-test.ipa Payload
-          python3 CoreBuild/verify_ipa.py ORBIT-xray-test.ipa
-          shasum -a 256 ORBIT-xray-test.ipa > ORBIT-xray-test.ipa.sha256
+          /usr/bin/zip -qry ORBIT-Singularity-1.0.0.ipa Payload
+          python3 CoreBuild/verify_ipa.py ORBIT-Singularity-1.0.0.ipa
+          shasum -a 256 ORBIT-Singularity-1.0.0.ipa > ORBIT-Singularity-1.0.0.ipa.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: ORBIT-xray-test-IPA
+          name: ORBIT-Singularity-1.0.0-IPA
           path: |
-            orbit-app/ORBIT-xray-test.ipa
-            orbit-app/ORBIT-xray-test.ipa.sha256
+            orbit-app/ORBIT-Singularity-1.0.0.ipa
+            orbit-app/ORBIT-Singularity-1.0.0.ipa.sha256
           if-no-files-found: error

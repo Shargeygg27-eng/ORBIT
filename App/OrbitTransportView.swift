@@ -14,7 +14,7 @@ struct OrbitTransportView: View {
                 Section("Параметры профиля") {
                     Text("Протокол, транспорт, адрес, SNI и ключи REALITY сохраняются из профиля StealthSurf или подписки.")
                     Picker("TLS Fingerprint", selection: $draft.fingerprint) {
-                        ForEach(OrbitTransportOptions.Fingerprint.allCases) { Text($0 == .profile ? "Из профиля" : $0.rawValue).tag($0) }
+                        ForEach(OrbitTransportOptions.Fingerprint.allCases) { Text($0 == .profile ? "Из профиля" : $0 == .random ? "Случайный" : $0.rawValue).tag($0) }
                     }
                     Picker("Mux", selection: $draft.mux) {
                         ForEach(OrbitTransportOptions.Mux.allCases) { Text($0 == .profile ? "Из профиля" : $0 == .enabled ? "Включить" : "Выключить").tag($0) }
@@ -22,6 +22,9 @@ struct OrbitTransportView: View {
                     Toggle("TLS Fragmentation", isOn: $draft.fragmentation)
                     Toggle("XHTTP Padding", isOn: $draft.xhttpPadding)
                     Toggle("XHTTP XMUX", isOn: $draft.xhttpXmux)
+                    Picker("gRPC Multi Mode", selection: Binding(get: { draft.grpcMultiMode.map { $0 ? "on" : "off" } ?? "profile" }, set: { draft.grpcMultiMode = $0 == "profile" ? nil : $0 == "on" })) {
+                        Text("Из профиля").tag("profile"); Text("Включить").tag("on"); Text("Выключить").tag("off")
+                    }
                     Text("Переопределения применяются только к совместимым профилям. Fragmentation ограничена TLS поверх TCP. Mux не включается для Vision. XHTTP extra сохраняется без изменения.").font(.caption)
                 }.orbitListRows()
                 Section("Проверка и сохранение") {

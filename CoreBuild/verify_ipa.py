@@ -17,6 +17,8 @@ with zipfile.ZipFile(p) as z:
     assert e["NSExtension"]["NSExtensionPointIdentifier"]=="com.apple.networkextension.packet-tunnel"
     assert a["MinimumOSVersion"].startswith("17.")
     assert a.get("NSFaceIDUsageDescription")
+    assert a.get("CFBundleShortVersionString") == e.get("CFBundleShortVersionString") == "1.0.0"
+    assert a.get("OrbitFerrumVersion") == "0.10.1"
     print("Cloud layer:", app+"OrbitCloudAlpha.png" in names)
     print("IPA layout, metadata and ZIP integrity verified.")
 print("SHA256:",hashlib.sha256(p.read_bytes()).hexdigest())

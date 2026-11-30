@@ -10,3 +10,10 @@ Imports HTTPS subscriptions containing plain or base64-encoded VLESS/VMess links
 
 ## 0.4 — Orbital interface
 SceneKit procedural 3D globe, latitude/longitude grid, animated orbital markers, camera gestures and VPN-status-driven orbit colors. The markers are decorative, not geolocated servers. No external texture assets. Swift parsing is not an iOS SDK build. The existing Xray bridge remains unverified. To build, push the contents of this archive (including .github) to a GitHub repository, open Actions, select Build unsigned xray, and Run workflow. Download the artifact if the build succeeds. Signing the app and embedded extension requires compatible profiles. No cloud run has been started here.
+
+
+## Singularity 1.0.0 integration candidate
+
+Based on the verified Singularity pre-alpha commit 974f886 (not the older main branch). Preserves existing Go Xray v26.11.9/Outline/HEV, adaptive ranking, StealthSurf account/config/subscription integration, encrypted vault, DNS modes, recovery, strict fail-closed policy and artwork/intro. Adds Ferrum v0.10.1 (MPL-2.0) through the existing SOCKS packet bridge, explicit engine selection and automatic startup fallback, smart geographic routing enabled by default except strict or FakeDNS sessions, pinned geodata integrity checking, optional startup probe, gRPC multi mode and random TLS fingerprint, split StealthSurf settings tabs, app information and release stripping. Ferrum is experimental and accepts ordinary DNS only; Go-specific DoH/FakeDNS use Xray. Default engine stays Xray to preserve the known working path. Existing adaptive probes use Xray. Routing is best effort, not guaranteed classification. This is not a production security audit. No simulator. App Attest excluded.
+
+Pending: sing-box and Mihomo native integration (separate Go runtime/linking and GPL distribution review), full independent ORBIT SHIELD, runtime geodata updates, separate local DNS resolver, Ferrum-specific advanced probing and device testing. No claim of full reverse engineering resistance or zero leaks.

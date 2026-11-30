@@ -57,6 +57,16 @@ struct OrbitNetworkSettings: Codable, Equatable {
         var id: String { rawValue }
         var title: String { self == .outline ? "Outline" : "HEV Socks5 Tunnel (экспериментальный)" }
     }
+    enum Engine: String, Codable, CaseIterable, Identifiable {
+        case xray, ferrum, automatic
+        var id: String { rawValue }
+        var title: String { switch self { case .xray: return "Xray"; case .ferrum: return "Ferrum"; case .automatic: return "Автоматически" } }
+    }
+    var engineChoice: Engine? = nil
+    var effectiveEngine: Engine { engineChoice ?? .xray }
+    var ferrumStartupProbe: Bool? = nil
+    var smartRouting: Bool? = nil
+    var effectiveSmartRouting: Bool { (smartRouting ?? true) && !effectiveStrictProtection && effectiveDNSMode != .fake }
     var bridgeChoice: Bridge? = nil
     var effectiveBridge: Bridge { bridgeChoice ?? .outline }
     // Optional for backwards-compatible decoding. Strict protection is opt-in.
@@ -65,7 +75,7 @@ struct OrbitNetworkSettings: Codable, Equatable {
     var automaticRecovery: Bool? = nil
     var transportOptions: OrbitTransportOptions? = nil
     var effectiveTransport: OrbitTransportOptions { transportOptions ?? .init() }
-    var effectiveRecovery: Bool { automaticRecovery ?? false }
+    var effectiveRecovery: Bool { automaticRecovery ?? true }
     var effectiveDNSMode: DNSMode { dnsMode ?? .plain }
     var effectiveDomainStrategy: DomainStrategy { domainStrategy ?? .asIs }
     var effectiveQuietLogs: Bool { quietLogs ?? true }
@@ -176,7 +186,7 @@ struct OrbitNetworkSettings: Codable, Equatable {
         let effectiveOutbounds = try effectiveTransport.apply(original)
         proxy = effectiveOutbounds[0]
         var inbound: [String: Any] = ["tag": "orbit-socks-in", "listen": "127.0.0.1", "port": port, "protocol": "socks", "settings": ["auth": "noauth", "udp": true, "userLevel": 0]]
-        if sniffing {
+        if sniffing || effectiveSmartRouting {
             let overrides = effectiveDNSMode == .fake ? ["fakedns", "http", "tls", "quic"] : ["http", "tls", "quic"]
             inbound["sniffing"] = ["enabled": true, "destOverride": overrides, "routeOnly": true]
         }
@@ -207,6 +217,24 @@ struct OrbitNetworkSettings: Codable, Equatable {
             case .port: entry["port"] = value
             }
             routeRules.append(entry)
+        }
+        // Explicit rules and captured DNS take precedence over the built-in geographic policy.
+        if effectiveSmartRouting {
+            routeRules.append(["type": "field", "domain": ["domain:t.me", "domain:telegram.org", "domain:youtube.com", "domain:googlevideo.com", "domain:ytimg.com", "domain:instagram.com", "domain:discord.com", "domain:discordapp.com", "domain:openai.com", "domain:chatgpt.com"], "outboundTag": "orbit-proxy"])
+            var domains = ["domain:ru", "domain:xn--p1ai", "domain:su", "domain:vk.com", "domain:yandex.com"]
+            // Use categories only if they exist in the exact bundled catalog.
+            if let url = Bundle.main.url(forResource: "orbit-geo-catalog", withExtension: "json"),
+               let bytes = try? Data(contentsOf: url),
+               let catalog = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] {
+                let sites = (catalog["geosite"] as? [String] ?? []).map { $0.uppercased() }
+                for category in ["CATEGORY-RU", "TLD-RU"] where sites.contains(category) { domains.append("geosite:" + category.lowercased()) }
+                routeRules.append(["type": "field", "domain": domains, "outboundTag": "orbit-direct"])
+                if (catalog["geoip"] as? [String] ?? []).contains(where: { $0.uppercased() == "RU" }) {
+                    routeRules.append(["type": "field", "ip": ["geoip:ru"], "outboundTag": "orbit-direct"])
+                }
+            } else {
+                routeRules.append(["type": "field", "domain": domains, "outboundTag": "orbit-direct"])
+            }
         }
         var out: [[String: Any]] = [proxy, ["tag": "orbit-block", "protocol": "blackhole"], ["tag": "orbit-direct", "protocol": "freedom"]] + Array(effectiveOutbounds.dropFirst())
         var root: [String: Any] = [

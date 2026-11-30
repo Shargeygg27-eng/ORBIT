@@ -6,9 +6,20 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     CODE_SIGNING_ALLOWED: NO
+    MARKETING_VERSION: '1.0.0'
+    CURRENT_PROJECT_VERSION: '3'
+  configs:
+    Release:
+      DEBUG_INFORMATION_FORMAT: dwarf
+      COPY_PHASE_STRIP: YES
+      STRIP_INSTALLED_PRODUCT: YES
+      DEAD_CODE_STRIPPING: YES
 packages:
   StealthSurfConnect:
     path: StealthSurfConnect
+  FerrumSDK:
+    url: https://github.com/aimalygin/xray-rust-mobile.git
+    exactVersion: 0.10.1
 targets:
   ORBIT:
     type: application
@@ -21,8 +32,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSFaceIDUsageDescription: 'Подтверждение личности перед показом секретов VPN-профиля.'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: '1.0'
-        CURRENT_PROJECT_VERSION: '1'
+        INFOPLIST_KEY_OrbitFerrumVersion: '0.10.1'
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         TARGETED_DEVICE_FAMILY: '1'
         CODE_SIGN_ENTITLEMENTS: App/ORBIT.entitlements
@@ -40,6 +50,8 @@ targets:
       - framework: Frameworks/OrbitCore.xcframework
         embed: false
       - sdk: libresolv.tbd
+      - package: FerrumSDK
+        product: XrayMobileAdapter
       - framework: Frameworks/HevSocks5Tunnel.xcframework
         embed: false
     settings:

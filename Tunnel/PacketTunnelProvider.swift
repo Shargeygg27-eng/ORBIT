@@ -5,7 +5,7 @@ import Network
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let queue = DispatchQueue(label: "com.orbitvpn.tunnel.lifecycle")
-    private let engine: ProxyEngine = XrayEngine()
+    private let engine = OrbitEngineSelector()
     private var bridge: PacketBridge?
     private var generation = 0
     private var readPending = false
@@ -35,6 +35,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             completionHandler(TunnelFailure.missingProfile)
             return
         }
+        do { try OrbitAssetIntegrity.verify() } catch { completionHandler(TunnelFailure.invalidConfig); return }
         let network: OrbitNetworkSettings
         let plan: OrbitFailoverPlan?
         let profileID = (options?["orbitProfileID"] as? String).flatMap(UUID.init(uuidString:))
@@ -202,10 +203,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             var status = OrbitTunnelStatus(version: self.engine.version(), bridge: self.bridge?.name ?? "Не активен",
                 bridgeConnected: self.bridge?.isConnected == true, engineRunning: self.engine.running(),
                 dnsMode: network.effectiveDNSMode.rawValue, quietLogs: network.effectiveQuietLogs,
-                hasDirectRules: network.rules.contains { $0.enabled && $0.target == .direct },
+                hasDirectRules: network.effectiveSmartRouting || network.rules.contains { $0.enabled && $0.target == .direct },
                 mtu: network.mtu, sampledAt: Date(), startedAt: self.startedAt,
                 recovering: self.recovering, recoveryCount: self.recoveryCount, lastRecovery: self.lastRecovery,
                 activeProfileID: self.activeProfileID, failoverCount: self.failoverCount, remainingAlternatives: self.alternatives.count)
+            status.activeEngine = self.engine.activeName
+            status.smartRouting = network.effectiveSmartRouting
             status.strictProtection = network.effectiveStrictProtection
             status.failClosed = self.failClosed
             status.ipv4DefaultRoute = true

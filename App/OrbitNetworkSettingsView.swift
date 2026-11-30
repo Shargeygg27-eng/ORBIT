@@ -33,11 +33,16 @@ struct OrbitNetworkSettingsView: View {
                     Toggle("Восстановление соединения", isOn: Binding(get: { draft.effectiveRecovery }, set: { draft.automaticRecovery = $0 }))
                     Text("При смене интерфейса сети или отказе ядра — до трёх попыток восстановления. Это не Kill Switch.").font(.caption).foregroundStyle(.secondary)
                     Toggle("Sniffing (только маршрутизация)", isOn: $draft.sniffing)
-                    Text("Для доменных правил включите Sniffing.").font(.caption).foregroundStyle(.secondary)
+                    Text("Для пользовательских доменных правил включите Sniffing. Smart Routing включает его автоматически.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
                 Section("Конфиденциальность") {
                     Toggle("Отключить логи Xray", isOn: Binding(get: { draft.effectiveQuietLogs }, set: { draft.quietLogs = $0 }))
                     Text("Логи доступа отключены всегда. При выключении этого параметра ядро может записывать предупреждения в системный журнал.").font(.caption).foregroundStyle(.secondary)
+                }.orbitListRows()
+                Section("ORBIT Smart Routing") {
+                    Toggle("Россия напрямую", isOn: Binding(get: { draft.smartRouting ?? true }, set: { draft.smartRouting = $0 }))
+                        .disabled(draft.effectiveStrictProtection || draft.effectiveDNSMode == .fake)
+                    Text(draft.effectiveStrictProtection || draft.effectiveDNSMode == .fake ? "Умная маршрутизация приостановлена: строгий режим или FakeDNS не допускают DIRECT." : "Российские домены и GeoIP RU — напрямую, остальное через VPN. DNS остаётся через прокси. Пользовательские правила имеют приоритет.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
                 Section("Правила маршрутизации") {
                     Button(ruleEditMode == .active ? "Завершить изменение порядка" : "Изменить порядок правил") { ruleEditMode = ruleEditMode == .active ? .inactive : .active }

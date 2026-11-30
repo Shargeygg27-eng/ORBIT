@@ -5,13 +5,15 @@ struct OrbitEngineView: View {
     @ObservedObject var vpn: VPNController
     @Environment(\.dismiss) private var dismiss
     @State private var choice = OrbitNetworkSettings.load().effectiveBridge
+    @State private var engine = OrbitNetworkSettings.load().effectiveEngine
+    @State private var probe = OrbitNetworkSettings.load().ferrumStartupProbe ?? false
     @State private var confirmation = false
     @State private var message = ""
     var body: some View {
         NavigationStack {
             List {
                 Section("Активный движок") {
-                    HStack { Image(systemName: "cpu").font(.system(size: 29, weight: .light)); VStack(alignment: .leading, spacing: 5) { Text("Xray").font(.title.weight(.light)); Text("v26.11.9 · версия сборки").font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 12)
+                    HStack { Image(systemName: "cpu").font(.system(size: 29, weight: .light)); VStack(alignment: .leading, spacing: 5) { Text(vpn.tunnelStatus?.activeEngine ?? engine.title).font(.title.weight(.light)); Text("Xray v26.11.9 · Ferrum 0.10.1").font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 12)
                     if [.connected, .reasserting].contains(vpn.status), let status = vpn.tunnelStatus {
                         LabeledContent("Версия активного ядра", value: status.version ?? "Не определена")
                         LabeledContent("Активный мост", value: status.bridge)
@@ -22,6 +24,26 @@ struct OrbitEngineView: View {
                     }
                     Button("Обновить состояние") { vpn.refreshTunnelStatus() }
                         .disabled(vpn.checkingStatus || ![.connected, .reasserting].contains(vpn.status))
+                }.orbitListRows()
+                Section("VPN-ядро") {
+                    ForEach(OrbitNetworkSettings.Engine.allCases) { item in
+                        Button { engine = item } label: {
+                            HStack {
+                                Image(systemName: engine == item ? "largecircle.fill.circle" : "circle")
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(item.title)
+                                    Text(item == .automatic ? "Ferrum, при ошибке запуска — Xray" : item == .ferrum ? "Rust · экспериментально · обычный DNS" : "Проверенная основа · все прежние режимы DNS").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(OrbitTapStyle())
+                    }
+                    if engine != .xray {
+                        Toggle("Проверка сервера Ferrum перед запуском", isOn: $probe)
+                        Text("Запрос через прокси к gstatic.com. При DoH/FakeDNS используйте Xray или автоматический режим.").font(.caption)
+                    }
+                    Button("Сохранить ядро") { save() }
+                    Text("sing-box и Mihomo пока не встроены.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
                 Section("Сетевой мост") {
                     ForEach(OrbitNetworkSettings.Bridge.allCases) { item in
@@ -53,6 +75,8 @@ struct OrbitEngineView: View {
         do {
             var settings = OrbitNetworkSettings.load()
             settings.bridgeChoice = choice
+            settings.engineChoice = engine
+            settings.ferrumStartupProbe = probe
             UserDefaults.standard.set(try settings.encoded(), forKey: OrbitNetworkSettings.storageKey)
             message = "Сохранено. Применится при следующем подключении."
         } catch { message = "Не удалось сохранить выбор." }

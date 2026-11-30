@@ -76,6 +76,18 @@ import Foundation
         strict.rules[0].enabled = true
         strict.rules[0].target = .block
         _ = try strict.config(source, port: 1080)
+        var smart = OrbitNetworkSettings()
+        precondition(smart.effectiveSmartRouting)
+        let smartConfig = try smart.config(source, port: 1080)
+        let smartRules = (smartConfig["routing"] as! [String: Any])["rules"] as! [[String: Any]]
+        precondition(smartRules.contains { ($0["domain"] as? [String])?.contains("domain:ru") == true && ($0["outboundTag"] as? String) == "orbit-direct" })
+        smart.strictProtection = true
+        precondition(!smart.effectiveSmartRouting)
+        let strictConfig = try smart.config(source, port: 1080)
+        let strictRules = (strictConfig["routing"] as! [String: Any])["rules"] as! [[String: Any]]
+        precondition(!strictRules.contains { ($0["outboundTag"] as? String) == "orbit-direct" })
+        smart.strictProtection = false; smart.smartRouting = false
+        precondition(!smart.effectiveSmartRouting)
         print("Orbit network settings checks passed")
     }
 }
