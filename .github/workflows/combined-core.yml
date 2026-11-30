@@ -1,5 +1,5 @@
 name: ORBIT — Build 12
-# Build 12 retry: render icon with CoreGraphics and ImageIO; reuse saved frameworks.
+# Build 12 retry: declare macOS deployment target for native package tests.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
