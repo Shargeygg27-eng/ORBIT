@@ -13,7 +13,7 @@ struct OrbitEngineView: View {
         NavigationStack {
             List {
                 Section("Активный движок") {
-                    HStack { Image(systemName: "cpu").font(.system(size: 29, weight: .light)); VStack(alignment: .leading, spacing: 5) { Text(vpn.tunnelStatus?.activeEngine ?? engine.title).font(.title.weight(.light)); Text("Xray v26.11.9 · Ferrum 0.10.1").font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 12)
+                    HStack { Image(systemName: "cpu").font(.system(size: 29, weight: .light)); VStack(alignment: .leading, spacing: 5) { Text(vpn.tunnelStatus?.activeEngine ?? engine.title).font(.title.weight(.light)); Text("Xray · Ferrum · sing-box · Mihomo").font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 12)
                     if [.connected, .reasserting].contains(vpn.status), let status = vpn.tunnelStatus {
                         LabeledContent("Версия активного ядра", value: status.version ?? "Не определена")
                         LabeledContent("Активный мост", value: status.bridge)
@@ -32,18 +32,18 @@ struct OrbitEngineView: View {
                                 Image(systemName: engine == item ? "largecircle.fill.circle" : "circle").foregroundStyle(engine == item ? Color(red: 0.81, green: 0.12, blue: 0.16) : Color.white.opacity(0.45))
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(item.title)
-                                    Text(item == .automatic ? "Ferrum, при ошибке запуска — Xray" : item == .ferrum ? "Rust · экспериментально · обычный DNS" : "Проверенная основа · все прежние режимы DNS").font(.caption).foregroundStyle(.secondary)
+                                    Text(engineDetail(item)).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                             }.frame(minHeight: 44).contentShape(Rectangle())
                         }.buttonStyle(OrbitTapStyle())
                     }
-                    if engine != .xray {
+                    if engine == .ferrum || engine == .automatic {
                         Toggle("Проверка сервера Ferrum перед запуском", isOn: $probe)
                         Text("Запрос через прокси к gstatic.com. При DoH/FakeDNS используйте Xray или автоматический режим.").font(.caption)
                     }
                     Button("Сохранить ядро") { save() }
-                    Text("sing-box и Mihomo пока не встроены.").font(.caption).foregroundStyle(.secondary)
+                    Text("sing-box / Mihomo: экспериментальные адаптеры для VLESS TCP TLS/REALITY, Trojan, SOCKS и Shadowsocks. Только обычный DNS, глобальный режим без Smart Routing и пользовательских правил. Несовместимые настройки не отключаются автоматически.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
                 Section("Сетевой мост") {
                     ForEach(OrbitNetworkSettings.Bridge.allCases) { item in
@@ -71,6 +71,15 @@ struct OrbitEngineView: View {
                 .onAppear { vpn.refreshTunnelStatus() }
         }.preferredColorScheme(.dark)
     }
+    private func engineDetail(_ item: OrbitNetworkSettings.Engine) -> String {
+        switch item {
+        case .automatic: return "Совместимые движки; при ошибке запуска — Xray"
+        case .ferrum: return "Rust · обычный DNS"
+        case .singBox: return "1.14.6 · экспериментально"
+        case .mihomo: return "1.19.34 · экспериментально"
+        case .xray: return "Проверенная основа · все режимы DNS"
+        }
+    }
     private func save() {
         do {
             var settings = OrbitNetworkSettings.load()
@@ -79,6 +88,6 @@ struct OrbitEngineView: View {
             settings.ferrumStartupProbe = probe
             UserDefaults.standard.set(try settings.encoded(), forKey: OrbitNetworkSettings.storageKey)
             message = "Сохранено. Применится при следующем подключении."
-        } catch { message = "Не удалось сохранить выбор." }
+        } catch { message = "Несовместимые сетевые настройки. Для sing-box / Mihomo нужен обычный DNS и глобальный режим без пользовательских правил." }
     }
 }

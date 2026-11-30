@@ -57,9 +57,25 @@ final class FerrumEngine: ProxyEngine {
 final class OrbitEngineSelector: ProxyEngine {
     private let xray = XrayEngine()
     private var active: ProxyEngine?
-    var activeName: String? { active is FerrumEngine ? "Ferrum" : active is XrayEngine ? "Xray" : nil }
+    var activeName: String? { if let native = active as? OrbitNativeEngine { return native.choice.title }; return active is FerrumEngine ? "Ferrum" : active is XrayEngine ? "Xray" : nil }
     func start(profile: String, settings: OrbitNetworkSettings) throws -> Int {
         guard active == nil else { throw TunnelFailure.busy }
+        if [.singBox, .mihomo].contains(settings.effectiveEngine) {
+            let native = OrbitNativeEngine(settings.effectiveEngine)
+            let port = try native.start(profile: profile, settings: settings)
+            active = native
+            return port
+        }
+        if settings.effectiveEngine == .automatic && settings.nativeCompatible {
+            for choice in [OrbitNetworkSettings.Engine.singBox, .mihomo] {
+                let native = OrbitNativeEngine(choice)
+                do {
+                    let port = try native.start(profile: profile, settings: settings)
+                    active = native
+                    return port
+                } catch { try? native.stop() }
+            }
+        }
         if settings.effectiveEngine != .xray {
             let rust = FerrumEngine()
             do {

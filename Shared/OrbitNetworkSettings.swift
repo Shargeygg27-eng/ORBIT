@@ -58,12 +58,17 @@ struct OrbitNetworkSettings: Codable, Equatable {
         var title: String { self == .outline ? "Outline" : "HEV Socks5 Tunnel (экспериментальный)" }
     }
     enum Engine: String, Codable, CaseIterable, Identifiable {
-        case xray, ferrum, automatic
+        case xray, ferrum, singBox, mihomo, automatic
         var id: String { rawValue }
-        var title: String { switch self { case .xray: return "Xray"; case .ferrum: return "Ferrum"; case .automatic: return "Автоматически" } }
+        var title: String { switch self { case .xray: return "Xray"; case .ferrum: return "Ferrum"; case .singBox: return "sing-box"; case .mihomo: return "Mihomo"; case .automatic: return "Автоматически" } }
     }
     var engineChoice: Engine? = nil
     var effectiveEngine: Engine { engineChoice ?? .xray }
+    var nativeCompatible: Bool {
+        effectiveDNSMode == .plain && !effectiveSmartRouting && !effectiveStrictProtection
+        && !rules.contains(where: { $0.enabled }) && effectiveTransport.isDefault
+        && effectiveDomainStrategy == .asIs && !sniffing
+    }
     var ferrumStartupProbe: Bool? = nil
     var smartRouting: Bool? = nil
     var effectiveSmartRouting: Bool { (smartRouting ?? true) && !effectiveStrictProtection && effectiveDNSMode != .fake }
@@ -123,6 +128,7 @@ struct OrbitNetworkSettings: Codable, Equatable {
     func validate() throws {
         guard (1280...1500).contains(mtu), rules.count <= 100 else { throw Invalid.settings }
         _ = try tunnelDNSServers()
+        if [.singBox, .mihomo].contains(effectiveEngine), !nativeCompatible { throw Invalid.settings }
         if effectiveDNSMode == .split {
             guard effectiveSmartRouting, !effectiveStrictProtection, effectiveEngine != .ferrum else { throw Invalid.settings }
         }

@@ -1,13 +1,13 @@
-name: ORBIT Singularity — Network and SHIELD
+name: ORBIT Singularity — Unified engine integration
 # Singularity startup, local touch-driven globe and compact diagnostic panel.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
   push:
-    branches: [orbit-singularity-network]
+    branches: [orbit-singularity-unified]
     paths: ['.github/workflows/combined-core.yml']
 concurrency:
-  group: orbit-singularity-network-build
+  group: orbit-singularity-unified-build
   cancel-in-progress: true
 jobs:
   combined-and-build:
@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/OrbitCore.xcframework
-          key: orbitcore-ios-arm64-v26.11.9-outline-v1.15.2-go1.27.3-${{ steps.xcode.outputs.version }}-mixin2-assets
+          key: orbitcore-ios-arm64-v26.11.9-outline-v1.15.2-go1.27.3-${{ steps.xcode.outputs.version }}-mixin3-unified-v1
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
@@ -57,11 +57,13 @@ jobs:
         if: steps.core-cache.outputs.cache-hit != 'true'
         run: |
           curl -fsSL https://raw.githubusercontent.com/dima-u/SwiftyXrayCore/1.1.0/outline-xray-mixin.patch -o "$RUNNER_TEMP/outline.patch"
+          mkdir -p outline-apps/orbitextra
+          cp orbit-source/CoreBuild/EngineLab/*.go outline-apps/orbitextra/
           cd outline-apps
           git apply "$RUNNER_TEMP/outline.patch"
           go mod edit -go=1.27.3
+          go get github.com/xtls/libxray@v0.0.0-00010101000000-000000000000 github.com/sagernet/sing-box@v1.14.6 github.com/metacubex/mihomo@v1.19.34
           go mod tidy
-          go get github.com/xtls/libxray@v0.0.0-00010101000000-000000000000
           go mod download
       - name: Install mobile binder
         if: steps.core-cache.outputs.cache-hit != 'true'
@@ -74,7 +76,8 @@ jobs:
         if: steps.core-cache.outputs.cache-hit != 'true'
         working-directory: outline-apps
         run: |
-          gomobile bind -target=ios/arm64 -iosversion=17.0 -ldflags='-s -w' -o "$RUNNER_TEMP/OrbitCore.xcframework" ./client/go/outline/platerrors ./client/go/outline/tun2socks ./client/go/outline github.com/xtls/libxray
+          go test -v -tags with_quic,with_utls -count=1 -timeout 120s ./orbitextra
+          gomobile bind -target=ios/arm64 -iosversion=17.0 -tags=with_quic,with_utls -ldflags='-s -w' -o "$RUNNER_TEMP/OrbitCore.xcframework" ./client/go/outline/platerrors ./client/go/outline/tun2socks ./client/go/outline github.com/xtls/libxray ./orbitextra
       - name: Inspect exported interfaces
         run: |
           set -e
@@ -83,11 +86,7 @@ jobs:
           find "$ROOT" -name '*.h' -exec sh -c 'echo "=== $1 ==="; cat "$1"' _ {} \;
           find "$ROOT" -name module.modulemap -exec cat {} \;
           find "$ROOT" -type f -name OrbitCore -exec file {} \;
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OrbitCore-arm64
-          path: ${{ runner.temp }}/OrbitCore.xcframework
-          if-no-files-found: error
+      # No public combined binary until GPL distribution obligations are resolved.
 
       - uses: actions/checkout@v4
         with:
@@ -196,6 +195,8 @@ jobs:
           "$RUNNER_TEMP/profile-checks"
           swiftc Shared/OrbitProfile.swift Shared/OrbitTransportOptions.swift Shared/OrbitNetworkSettings.swift CoreBuild/NetworkChecks.swift -o "$RUNNER_TEMP/network-checks"
           "$RUNNER_TEMP/network-checks"
+          swiftc Shared/OrbitProfile.swift Shared/OrbitTransportOptions.swift Shared/OrbitNetworkSettings.swift Shared/OrbitNativeProfile.swift CoreBuild/NativeProfileChecks.swift -o "$RUNNER_TEMP/native-checks"
+          "$RUNNER_TEMP/native-checks"
           swiftc Shared/OrbitRecoveryPolicy.swift CoreBuild/RecoveryChecks.swift -o "$RUNNER_TEMP/recovery-checks"
           "$RUNNER_TEMP/recovery-checks"
           swiftc Shared/OrbitAdaptiveRank.swift CoreBuild/AdaptiveChecks.swift -o "$RUNNER_TEMP/adaptive-checks"
@@ -238,10 +239,5 @@ jobs:
           /usr/bin/zip -qry ORBIT-Singularity-1.0.0.ipa Payload
           python3 CoreBuild/verify_ipa.py ORBIT-Singularity-1.0.0.ipa
           shasum -a 256 ORBIT-Singularity-1.0.0.ipa > ORBIT-Singularity-1.0.0.ipa.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ORBIT-Singularity-1.0.0-IPA
-          path: |
-            orbit-app/ORBIT-Singularity-1.0.0.ipa
-            orbit-app/ORBIT-Singularity-1.0.0.ipa.sha256
-          if-no-files-found: error
+      - name: Combined IPA verification only
+        run: echo 'Verified locally on CI; distribution disabled pending licensing review.'

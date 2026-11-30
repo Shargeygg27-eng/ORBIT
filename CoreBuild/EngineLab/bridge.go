@@ -123,3 +123,6 @@ func checkListener(port int) error {
     if err != nil { return errors.New("loopback listener unavailable") }
     return c.Close()
 }
+
+// Used by the extension watchdog; listener reachability is not a remote probe.
+func ListenerRunning(port int) bool { return checkListener(port) == nil }

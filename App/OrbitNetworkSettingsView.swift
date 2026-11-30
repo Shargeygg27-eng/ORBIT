@@ -15,7 +15,7 @@ struct OrbitNetworkSettingsView: View {
             List {
                 Section("DNS через VPN") {
                     Picker("Режим", selection: Binding(get: { draft.effectiveDNSMode }, set: { draft.dnsMode = $0; if $0 == .fake { draft.sniffing = true; draft.domainStrategy = .asIs }; if $0 == .split { draft.smartRouting = true } })) {
-                        ForEach(OrbitNetworkSettings.DNSMode.allCases.filter { $0 != .split || (!draft.effectiveStrictProtection && draft.effectiveEngine != .ferrum) }) { Text($0.title).tag($0) }
+                        ForEach(OrbitNetworkSettings.DNSMode.allCases.filter { $0 != .split || (!draft.effectiveStrictProtection && ![OrbitNetworkSettings.Engine.ferrum, .singBox, .mihomo].contains(draft.effectiveEngine)) }) { Text($0.title).tag($0) }
                     }
                     Picker("DNS", selection: $draft.dns) {
                         ForEach(OrbitNetworkSettings.DNS.allCases) { Text($0.title).tag($0) }
