@@ -29,6 +29,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var failClosed = false
     private var sessionID = UUID()
     private var memoryPeak: UInt64?
+    private var engineHealth: Bool = false
+    private var engineHealthTime: UInt64 = 0
+    private func checkEngineHealth(force: Bool = false) -> Bool {
+        let now = DispatchTime.now().uptimeNanoseconds
+        if !force, engineHealthTime > 0, now - engineHealthTime < 3_000_000_000 { return engineHealth }
+        engineHealth = engine.running()
+        engineHealthTime = DispatchTime.now().uptimeNanoseconds
+        return engineHealth
+    }
     private var bridgeFallbackReason: String?
     private var localProxyPort: Int?
     private var bridgeUnsafeToReplace = false
@@ -126,6 +135,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }
         }
         localProxyPort = port
+        engineHealthTime = 0
         let requested = network.effectiveBridge
         let choice: OrbitNetworkSettings.Bridge = bridgeFallbackReason == nil ? requested : .outline
         do {
@@ -300,7 +310,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler?(nil); return
             }
             var status = OrbitTunnelStatus(version: self.engine.version(), bridge: self.bridge?.name ?? "Не активен",
-                bridgeConnected: self.bridge?.isConnected == true, engineRunning: self.engine.running(),
+                bridgeConnected: self.bridge?.isConnected == true, engineRunning: self.checkEngineHealth(),
                 dnsMode: network.effectiveDNSMode.rawValue, quietLogs: network.effectiveQuietLogs,
                 hasDirectRules: network.effectiveSmartRouting || network.rules.contains { $0.enabled && $0.target == .direct },
                 mtu: network.mtu, sampledAt: Date(), startedAt: self.startedAt,
@@ -343,7 +353,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         timer.setEventHandler { [weak self] in
             guard let self, !self.recovering, self.bridge != nil else { return }
             self.sampleMemory()
-            let engineRunning = self.engine.running()
+            let engineRunning = self.checkEngineHealth(force: true)
             if self.bridge?.isConnected != true || !engineRunning {
                 if !engineRunning, self.activeNetwork?.effectiveEngine == .automatic, let choice = self.engine.activeChoice {
                     self.failedEngines.insert(choice)
@@ -433,6 +443,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         if let hev = bridge as? HEVPacketBridge, !hev.safeToReplace { bridgeUnsafeToReplace = true }
         bridge = nil
         localProxyPort = nil
+        engineHealth = false; engineHealthTime = 0
         try? engine.stop()
     }
 

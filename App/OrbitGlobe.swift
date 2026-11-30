@@ -57,6 +57,8 @@ struct OrbitGlobe: UIViewRepresentable {
     let connected: Bool
     var motion = true
     var celestial = false
+    var theme: OrbitTheme = .gravity
+    var economy = false
     var glow = 0.65
     var size = 1.0
     var spinRate = 1.0
@@ -69,6 +71,7 @@ struct OrbitGlobe: UIViewRepresentable {
     var powerEnabled = true
     var powerLabel = "VPN"
     var powerValue = ""
+    var powerHint = "Двойное касание переключает VPN. Серверы доступны в меню локаций."
     var onPower: (() -> Void)? = nil
     var onInteract: () -> Void = {}
     var onSelect: (UUID) -> Void = { _ in }
@@ -96,6 +99,7 @@ struct OrbitGlobe: UIViewRepresentable {
         var spinRate = 1.0
         var frameRate = 60
         var rebirthDuration = 2.5
+        var appliedTheme: OrbitTheme?
         func startRebirth() {
             guard let view, let root = view.scene?.rootNode else { return }
             resumeWork?.cancel(); resumeWork = nil
@@ -312,7 +316,7 @@ struct OrbitGlobe: UIViewRepresentable {
         view.isAccessibilityElement = onPower != nil && interactive
         view.accessibilityLabel = powerLabel
         view.accessibilityValue = powerValue
-        view.accessibilityHint = "Двойное касание переключает VPN. Серверы доступны в меню локаций."
+        view.accessibilityHint = powerHint
         view.accessibilityTraits = powerEnabled && !c.rebirth.running ? [.button] : [.button, .notEnabled]
         let nextRate = OrbitAppearance.bound(spinRate, 0.25...3, fallback: 1)
         if c.spinRate != nextRate { c.setSpin(false); c.spinRate = nextRate }
@@ -320,13 +324,22 @@ struct OrbitGlobe: UIViewRepresentable {
             c.size = size
             view.pointOfView?.camera?.orthographicScale = 1.18 / size
         }
-        c.frameRate = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : min([30,60,120].contains(frameRate) ? frameRate : 60, UIScreen.main.maximumFramesPerSecond)
+        let constrained = economy || ProcessInfo.processInfo.isLowPowerModeEnabled || [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+        c.frameRate = constrained ? 30 : min([30,60,120].contains(frameRate) ? frameRate : 60, UIScreen.main.maximumFramesPerSecond)
+        let antialias: SCNAntialiasingMode = constrained ? .none : .multisampling2X
+        if view.antialiasingMode != antialias { view.antialiasingMode = antialias }
+        if c.appliedTheme != theme {
+            let mono: [SCNShaderModifierEntryPoint: String]? = theme == .obsidian ? [.fragment: "#pragma body\nfloat gray = dot(_output.color.rgb, float3(0.2126, 0.7152, 0.0722));\n_output.color.rgb = float3(gray, gray, gray);"] : nil
+            c.surface.shaderModifiers = mono
+            c.cloudMaterial.shaderModifiers = mono
+            c.appliedTheme = theme
+        }
         c.rebirthDuration = OrbitAppearance.bound(rebirthDuration, 1...4, fallback: 2.5)
         let strength = max(0,min(1,glow))
         c.surface.diffuse.intensity = celestial ? (connected ? 0.85 : 0.56) : (connected ? 0.65 : 0.43)
         c.surface.emission.intensity = celestial ? (connected ? 0.85 : 0.60) : 0.35
         c.cloudMaterial.transparency = celestial ? 0.56 : 0.28
-        c.rimMaterial.diffuse.contents = UIColor(red: 0.60, green: 0.74, blue: 0.89, alpha: CGFloat(strength * (connected ? 0.58 : 0.38)))
+        c.rimMaterial.diffuse.contents = UIColor(theme.edge).withAlphaComponent(CGFloat(strength * (connected ? 0.58 : 0.38)))
         c.rimBaseOpacity = CGFloat(strength)
         if !c.rebirth.running { c.rim.opacity = c.rimBaseOpacity }
         if c.markerSnapshot != markers || c.selection != selected {
@@ -352,10 +365,14 @@ struct OrbitGlobe: UIViewRepresentable {
             c.markerSnapshot = markers; c.selection = selected
         }
         c.autoMotion = motion && !ProcessInfo.processInfo.isLowPowerModeEnabled && selected == nil
-        if !motion && c.rebirth.running { c.rebirth.stop() }
+        if (!motion || constrained) && c.rebirth.running { c.rebirth.stop() }
+        if !motion && c.suspended && !c.panActive && !c.pinchActive {
+            c.resumeWork?.cancel(); c.resumeWork = nil; c.suspended = false
+            c.globe.removeAction(forKey: "inertia"); c.cloud.removeAction(forKey: "inertia")
+        }
         if c.lastRebirthToken != rebirthToken {
             c.lastRebirthToken = rebirthToken
-            if rebirthToken != 0 && motion && interactive && !ProcessInfo.processInfo.isLowPowerModeEnabled { c.startRebirth() }
+            if rebirthToken != 0 && motion && interactive && !constrained { c.startRebirth() }
         }
         c.setSpin(c.autoMotion && !c.suspended && !c.rebirth.running)
         view.preferredFramesPerSecond = c.frameRate

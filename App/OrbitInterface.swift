@@ -47,12 +47,13 @@ struct OrbitClearSurface: ViewModifier {
 }
 struct OrbitToggleStyle: ToggleStyle {
     @Environment(\.orbitSettingsGlass) private var settingsGlass
+    @Environment(\.orbitAppearance) private var appearance
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 12) {
                 configuration.label
                 Spacer(minLength: 8)
-                Capsule().fill(configuration.isOn ? (settingsGlass ? Color(red: 0.81, green: 0.12, blue: 0.16) : Color.purple.opacity(0.34)) : Color.white.opacity(0.018))
+                Capsule().fill(configuration.isOn ? (settingsGlass ? appearance.accent.color.opacity(0.85) : Color.purple.opacity(0.34)) : Color.white.opacity(0.018))
                     .overlay(Capsule().strokeBorder((settingsGlass ? Color.white : Color(red: 0.77, green: 0.66, blue: 0.93)).opacity(configuration.isOn ? 0.6 : 0.30), lineWidth: 0.5))
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) { Circle().fill(configuration.isOn ? Color.white : .gray).frame(width: 17, height: 17).padding(4) }
                     .frame(width: 43, height: 25)
@@ -75,7 +76,7 @@ struct OrbitPageChrome: ViewModifier {
                     HStack {
                         Button { if let onBack { onBack() } else { dismiss() } } label: {
                             Image(systemName: "chevron.left").font(.system(size: 21, weight: .medium))
-                                .foregroundStyle(Color(red: 0.93, green: 0.23, blue: 0.28))
+                                .foregroundStyle(appearance.accent.color)
                                 .frame(width: 44, height: 44)
                         }.buttonStyle(OrbitTapStyle()).accessibilityLabel("Назад")
                         Spacer(minLength: 0)

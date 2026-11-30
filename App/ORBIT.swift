@@ -56,7 +56,7 @@ struct Dashboard: View {
     @AppStorage("orbit.studio.haptics") private var haptics = true
     @AppStorage("orbit.studio.oled") private var oled = false
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(OrbitAppearance.themeKey) private var themeName = OrbitTheme.darkViolet.rawValue
+    @AppStorage(OrbitAppearance.themeKey) private var themeName = OrbitTheme.gravity.rawValue
     @AppStorage(OrbitAppearance.glowKey) private var glow = 0.65
     @AppStorage(OrbitAppearance.starsKey) private var stars = true
     @AppStorage(OrbitAppearance.motionKey) private var motion = true
@@ -67,9 +67,11 @@ struct Dashboard: View {
     @AppStorage("orbit.studio.starDensity") private var starDensity = 1.0
     @AppStorage("orbit.studio.panelOpacity") private var panelOpacity = 0.018
     @AppStorage("orbit.studio.outlineWidth") private var outlineWidth = 0.5
+    @AppStorage("orbit.studio.accent") private var accentName = OrbitAccent.red.rawValue
+    @AppStorage("orbit.studio.economy") private var economy = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var appearance: OrbitAppearance {
-        .init(theme: OrbitTheme(rawValue: themeName) ?? .darkViolet, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled, planetSize: planetSize, spinRate: spinRate, fps: frameRate, rebirthDuration: rebirthDuration, density: starDensity, panelOpacity: panelOpacity, outlineWidth: outlineWidth)
+        .init(theme: OrbitTheme(rawValue: themeName) ?? .gravity, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled, planetSize: planetSize, spinRate: spinRate, fps: frameRate, rebirthDuration: rebirthDuration, density: starDensity, panelOpacity: panelOpacity, outlineWidth: outlineWidth, accent: OrbitAccent(rawValue: accentName) ?? .red, economy: economy)
     }
     @AppStorage("orbit.studio.intro") private var introEnabled = true
     @State private var introFinished = false
@@ -91,7 +93,7 @@ struct Dashboard: View {
     @State private var showVPNError = false
     private var selectedServer: OrbitServer? { store.servers.first { $0.id == store.selected } }
     private var offline: Bool { [.invalid, .disconnected].contains(vpn.status) }
-    private var red: Color { Color(red: 0.93, green: 0.23, blue: 0.28) }
+    private var red: Color { appearance.accent.color }
     @State private var showSecurity = false
     private var connected: Bool { vpn.status == .connected }
     private var homeStatusPolling: Bool {
@@ -195,9 +197,9 @@ struct Dashboard: View {
                         VStack(spacing: 0) {
                             homeHeader.opacity(introHolding ? 0 : 1)
                             Spacer(minLength: 0)
-                            OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active && !expandedLocations && !showIntelligence && !showStealthSurf && !showImport && !showSubscriptions && !showEngine && !showNetworkSettings && !showTransport && !showAdaptive && !showSecurity && !showStudio && !showHistory, celestial: appearance.theme == .celestial, glow: appearance.intensity, size: appearance.size, spinRate: appearance.speed, frameRate: appearance.fps, rebirthDuration: appearance.duration, markers: introHolding ? [] : mapMarkers, selected: globeFocus, interactive: !introPresented && !expandedLocations, rebirthToken: rebirthToken, powerEnabled: globePowerEnabled, powerLabel: active ? "Отключить VPN" : "Подключить VPN", powerValue: globeStatus, onPower: toggleGlobeVPN, onInteract: { globeFocus = nil }, onSelect: { id in store.selected = id; globeFocus = id })
+                            OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active && !expandedLocations && !showIntelligence && !showStealthSurf && !showImport && !showSubscriptions && !showEngine && !showNetworkSettings && !showTransport && !showAdaptive && !showSecurity && !showStudio && !showHistory, celestial: appearance.theme == .celestial, theme: appearance.theme, economy: appearance.economy, glow: appearance.intensity, size: appearance.size, spinRate: appearance.speed, frameRate: appearance.fps, rebirthDuration: appearance.duration, markers: introHolding ? [] : mapMarkers, selected: globeFocus, interactive: !introPresented && !expandedLocations, rebirthToken: rebirthToken, powerEnabled: globePowerEnabled, powerLabel: active ? "Отключить VPN" : "Подключить VPN", powerValue: globeStatus, onPower: toggleGlobeVPN, onInteract: { globeFocus = nil }, onSelect: { id in store.selected = id; globeFocus = id })
                                 .frame(height: globeHeight)
-                                .background { Circle().strokeBorder(Color(red: 0.58, green: 0.70, blue: 0.86).opacity(0.18 * appearance.intensity), lineWidth: 7).blur(radius: 17).padding(globeHeight * 0.10).allowsHitTesting(false) }
+                                .background { Circle().strokeBorder(appearance.theme.edge.opacity((appearance.economy ? 0.08 : 0.18) * appearance.intensity), lineWidth: 7).blur(radius: 17).padding(globeHeight * 0.10).allowsHitTesting(false) }
                                 .scaleEffect(introHolding ? 1.04 : 1)
                                 .offset(y: introHolding ? introShift : 0)
                                 .opacity(introHolding && !introRevealed ? 0 : 1)
@@ -425,7 +427,7 @@ struct Dashboard: View {
         if !active && store.link.isEmpty { toggleLocations(true); return }
         globePowerInFlight = true
         // Both directions use the same local visual effect. VPN work starts immediately.
-        if appearance.motion && !ProcessInfo.processInfo.isLowPowerModeEnabled { rebirthToken &+= 1 }
+        if appearance.motion && !appearance.economy && !ProcessInfo.processInfo.isLowPowerModeEnabled { rebirthToken &+= 1 }
         Task {
             defer { globePowerInFlight = false }
             if !active && autoSelect, let kind = adaptive.networkKind, let best = store.recommended(mode: .init(rawValue: adaptiveMode) ?? .stability, network: kind) {

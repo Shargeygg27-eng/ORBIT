@@ -6,9 +6,20 @@ import UIKit
 // Expanded locations alone receive a very light backdrop for text legibility.
 extension View {
     func orbitGravityGlass(_ radius: CGFloat, expanded: Bool = false) -> some View {
+        modifier(OrbitDashboardGlass(radius: radius, expanded: expanded))
+    }
+}
+
+private struct OrbitDashboardGlass: ViewModifier {
+    @Environment(\.orbitAppearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let radius: CGFloat
+    let expanded: Bool
+    func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(Color.black.opacity(expanded ? 0.36 : 0.08), in: shape)
-            .overlay { shape.strokeBorder(Color.white.opacity(0.24), lineWidth: 0.5).allowsHitTesting(false) }
+        let opacity = expanded ? 0.36 + appearance.panelFill : 0.062 + appearance.panelFill
+        content.background(Color.black.opacity(reduceTransparency ? max(0.7, opacity) : opacity), in: shape)
+            .overlay { shape.strokeBorder(Color.white.opacity(0.24), lineWidth: appearance.borderWidth).allowsHitTesting(false) }
             .contentShape(shape)
     }
 }
