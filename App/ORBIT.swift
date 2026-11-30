@@ -727,23 +727,31 @@ struct Dashboard: View {
     private var performanceReport: String {
         let sample = dashboardSample
         let status = vpn.tunnelStatus
-        return [
-            "ORBIT · диагностика Build " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"),
-            "iOS VPN: " + vpn.label,
-            "Движок: " + (status?.activeEngine ?? "Не подтверждён"),
-            "Мост: " + (status.map { $0.bridgeConnected ? "Работает" : "Не активен" } ?? "Не подтверждён"),
-            "Память туннеля, МБ: " + homeTunnelMemory,
-            "Memory Guardian: " + memoryGuardianLabel,
-            "TCP, мс: " + homeTCPValue,
-            "Внешний ответ: " + reachabilityLabel,
-            "Энергорежим: " + (performanceConstrained ? "Экономия" : "Обычный"),
-            "Исходящая скорость: " + formatRate(uploadRate),
-            "Входящая скорость: " + formatRate(downloadRate),
-            "Восстановления: " + (status.map { String($0.recoveryCount) } ?? "—"),
-            "Причина: " + (sample?.recoveryReason ?? "—"),
-            "Запуск туннеля, мс: " + (status?.startupMilliseconds.map { String($0) } ?? "—"),
-            "IPC: " + vpn.telemetryError + " " + vpn.statusTelemetryError
-        ].joined(separator: "\n")
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        let bridge: String
+        if let status { bridge = status.bridgeConnected ? "Работает" : "Не активен" }
+        else { bridge = "Не подтверждён" }
+        let recoveries = status.map { String($0.recoveryCount) } ?? "—"
+        let startup: String
+        if let value = status?.startupMilliseconds { startup = String(value) }
+        else { startup = "—" }
+        var lines: [String] = []
+        lines.append("ORBIT · диагностика Build " + build)
+        lines.append("iOS VPN: " + vpn.label)
+        lines.append("Движок: " + (status?.activeEngine ?? "Не подтверждён"))
+        lines.append("Мост: " + bridge)
+        lines.append("Память туннеля, МБ: " + homeTunnelMemory)
+        lines.append("Memory Guardian: " + memoryGuardianLabel)
+        lines.append("TCP, мс: " + homeTCPValue)
+        lines.append("Внешний ответ: " + reachabilityLabel)
+        lines.append("Энергорежим: " + (performanceConstrained ? "Экономия" : "Обычный"))
+        lines.append("Исходящая скорость: " + formatRate(uploadRate))
+        lines.append("Входящая скорость: " + formatRate(downloadRate))
+        lines.append("Восстановления: " + recoveries)
+        lines.append("Причина: " + (sample?.recoveryReason ?? "—"))
+        lines.append("Запуск туннеля, мс: " + startup)
+        lines.append("IPC: " + vpn.telemetryError + " " + vpn.statusTelemetryError)
+        return lines.joined(separator: "\n")
     }
     private func finishIntro() {
         guard !introFinished, !introSettling else { return }
