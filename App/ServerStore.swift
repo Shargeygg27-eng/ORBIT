@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Security
 
 struct OrbitServer: Codable, Identifiable, Hashable {
     var id = UUID()
@@ -16,15 +17,51 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     @Published var message = ""
     @Published var busy = false
     private let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("servers.json")
-    init() { if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([OrbitServer].self, from: data) { servers = saved; selected = saved.first?.id } }
+    private var storageReady = true
+    private var keychainQuery: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.orbitvpn.servers",
+         kSecAttrAccount as String: "profiles"]
+    }
+    init() {
+        var query = keychainQuery
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecSuccess {
+            if let data = item as? Data, let saved = try? JSONDecoder().decode([OrbitServer].self, from: data) {
+                servers = saved; selected = saved.first?.id
+            } else { storageReady = false; message = "Ошибка чтения защищённого хранилища" }
+        } else if status == errSecItemNotFound {
+            if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([OrbitServer].self, from: data) {
+                servers = saved; selected = saved.first?.id
+                do { try save(); try FileManager.default.removeItem(at: file) }
+                catch { message = "Не удалось перенести старые профили в Keychain" }
+            }
+        } else { storageReady = false; message = "Keychain недоступен. Проверьте подпись приложения." }
+    }
     var link: String { servers.first { $0.id == selected }?.link ?? "" }
     nonisolated static func decode64(_ value: String) -> Data? {
         var s = value.components(separatedBy: .whitespacesAndNewlines).joined().replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         s += String(repeating: "=", count: (4 - s.count % 4) % 4)
         return Data(base64Encoded: s)
     }
-    func save() throws { try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true); try JSONEncoder().encode(servers).write(to: file, options: [.atomic, .completeFileProtection]) }
+    func save() throws {
+        guard storageReady else { throw NSError(domain: "ORBIT.Storage", code: 1) }
+        let data = try JSONEncoder().encode(servers)
+        let attrs: [String: Any] = [kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let status = SecItemUpdate(keychainQuery as CFDictionary, attrs as CFDictionary)
+        if status == errSecSuccess { return }
+        guard status == errSecItemNotFound else { throw NSError(domain: "ORBIT.Storage", code: Int(status)) }
+        var insert = keychainQuery
+        attrs.forEach { insert[$0.key] = $0.value }
+        let added = SecItemAdd(insert as CFDictionary, nil)
+        guard added == errSecSuccess else { throw NSError(domain: "ORBIT.Storage", code: Int(added)) }
+    }
     func add(_ input: String) async {
+        guard storageReady else { message = "Keychain недоступен"; return }
         busy = true; defer { busy = false }; message = ""
         do {
             var body = input.trimmingCharacters(in: .whitespacesAndNewlines)
