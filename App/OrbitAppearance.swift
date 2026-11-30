@@ -34,12 +34,13 @@ extension EnvironmentValues {
 }
 
 struct OrbitSpaceBackground: View {
+    var minimal = false
     @Environment(\.orbitAppearance) private var appearance
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 Color.black
-                if !appearance.oled {
+                if !appearance.oled && !minimal {
                 RadialGradient(colors: [appearance.theme.atmosphere.opacity(appearance.intensity * 0.6), .clear], center: .init(x: 0.82, y: 0.25), startRadius: 8, endRadius: geo.size.width * 0.95)
                 RadialGradient(colors: [appearance.theme.atmosphere.opacity(appearance.intensity * 0.34), .clear], center: .init(x: 0.03, y: 0.75), startRadius: 0, endRadius: geo.size.width)
                 }
@@ -50,12 +51,12 @@ struct OrbitSpaceBackground: View {
                             seed = seed &* 6364136223846793005 &+ 1442695040888963407
                             return Double(seed >> 40) / Double(1 << 24)
                         }
-                        let count = appearance.theme == .celestial ? 320 : 140
+                        let count = minimal ? 76 : (appearance.theme == .celestial ? 320 : 140)
                         for i in 0..<count {
                             let x = next() * size.width
                             let y = next() * size.height
-                            let r = i % 23 == 0 ? 1.25 : 0.35 + next() * 0.45
-                            let opacity = 0.12 + next() * 0.38
+                            let r = minimal ? (i % 23 == 0 ? 0.85 : 0.30 + next() * 0.45) : (i % 23 == 0 ? 1.25 : 0.35 + next() * 0.45)
+                            let opacity = minimal ? 0.07 + next() * 0.20 : 0.12 + next() * 0.38
                             context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)), with: .color(.white.opacity(opacity)))
                         }
                     }

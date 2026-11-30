@@ -32,6 +32,7 @@ struct Dashboard: View {
     @State private var serverFilter = "Все"
     @State private var sortByDelay = false
     @State private var globeFocus: UUID?
+    @State private var rebirthToken = 0
     @State private var mapEditing: OrbitServer?
     @State private var mapCountry = "auto"
     @AppStorage("orbit.studio.haptics") private var haptics = true
@@ -73,12 +74,14 @@ struct Dashboard: View {
         GeometryReader { geo in
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
-            let globeHeight = max(120, min(geo.size.width * 0.85, geo.size.height - 284))
+            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 306))
             let introCenter = geo.size.height * 0.39
-            let globeHomeCenter = CGFloat(60) + globeHeight / 2
+            let powerSize: CGFloat = compact ? 76 : 86
+            let freeSpace = max(0, geo.size.height - (compact ? 3 : 6) - 54 - globeHeight - powerSize - 12 - 136)
+            let globeHomeCenter = CGFloat(54) + (compact ? 3 : 6) + freeSpace * 0.5 + globeHeight / 2
             let introShift = introCenter - globeHomeCenter
             ZStack {
-                if tab == 2 { OrbitSettingsBackdrop() } else { OrbitSpaceBackground() }
+                if tab == 2 { OrbitSettingsBackdrop() } else { OrbitSpaceBackground(minimal: tab == 0) }
                 if introPresented {
                     OrbitBinaryRain(centerY: introCenter, planetRadius: globeHeight * 0.40)
                         .opacity(introHolding ? 1 : 0).allowsHitTesting(false)
@@ -87,19 +90,20 @@ struct Dashboard: View {
                     ZStack(alignment: .bottom) {
                         VStack(spacing: 0) {
                             homeHeader.opacity(introHolding ? 0 : 1)
-                            OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active && !expandedLocations && !showIntelligence && !showStealthSurf && !showImport && !showSubscriptions && !showEngine && !showNetworkSettings && !showTransport && !showAdaptive && !showSecurity && !showStudio && !showHistory, celestial: appearance.theme == .celestial, glow: appearance.intensity, markers: introHolding ? [] : mapMarkers, selected: globeFocus, interactive: !introPresented && !expandedLocations, onInteract: { globeFocus = nil }, onSelect: { id in store.selected = id; globeFocus = id })
+                            Spacer(minLength: 0)
+                            OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active && !expandedLocations && !showIntelligence && !showStealthSurf && !showImport && !showSubscriptions && !showEngine && !showNetworkSettings && !showTransport && !showAdaptive && !showSecurity && !showStudio && !showHistory, celestial: appearance.theme == .celestial, glow: appearance.intensity, markers: introHolding ? [] : mapMarkers, selected: globeFocus, interactive: !introPresented && !expandedLocations, rebirthToken: rebirthToken, onInteract: { globeFocus = nil }, onSelect: { id in store.selected = id; globeFocus = id })
                                 .frame(height: globeHeight)
-                                .background { Circle().strokeBorder(appearance.theme.edge.opacity(0.34 * appearance.intensity), lineWidth: 12).blur(radius: 24).padding(10) }
+                                .background { Circle().strokeBorder(Color(red: 0.58, green: 0.70, blue: 0.86).opacity(0.18 * appearance.intensity), lineWidth: 7).blur(radius: 17).padding(globeHeight * 0.10).allowsHitTesting(false) }
                                 .scaleEffect(introHolding ? 1.04 : 1)
                                 .offset(y: introHolding ? introShift : 0)
                                 .opacity(introHolding && !introRevealed ? 0 : 1)
                                 .zIndex(introPresented ? 2 : 0)
-                            powerButton(size: compact ? 76 : 86)
+                            powerButton(size: powerSize)
                                 .padding(.top, 12).opacity(introHolding ? 0 : 1)
                             Spacer(minLength: 0)
                         }
                         .frame(maxWidth: 600, maxHeight: .infinity)
-                        .padding(.horizontal, inset).padding(.top, compact ? 3 : 6)
+                        .padding(.horizontal, inset).padding(.top, compact ? 3 : 6).padding(.bottom, 136)
                         .blur(radius: expandedLocations ? 15 : 0)
                         .allowsHitTesting(!expandedLocations && !introPresented)
                         if expandedLocations {
@@ -268,7 +272,7 @@ struct Dashboard: View {
             Spacer()
             Button { settingsRoute = nil; tab = 2 } label: {
                 Image(systemName: "gearshape").font(.system(size: 22, weight: .regular))
-                    .frame(width: 44, height: 44).orbitControl(22)
+                    .frame(width: 44, height: 44).orbitGravityGlass(22)
             }.accessibilityLabel("Настройки")
         }.frame(height: 54)
     }
@@ -291,6 +295,7 @@ struct Dashboard: View {
         Button {
             if haptics { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
             if !active && store.link.isEmpty { toggleLocations(true); return }
+            if !active && appearance.motion && !ProcessInfo.processInfo.isLowPowerModeEnabled { rebirthToken &+= 1 }
             Task {
                 if !active && autoSelect, let kind = adaptive.networkKind, let best = store.recommended(mode: .init(rawValue: adaptiveMode) ?? .stability, network: kind) {
                     store.selected = best.id
@@ -301,11 +306,12 @@ struct Dashboard: View {
         } label: {
             ZStack {
                 Image(systemName: "power").font(.system(size: 36, weight: .light))
-                    .foregroundStyle(connected ? red : Color.white.opacity(0.88))
+                    .foregroundStyle(Color.white.opacity(connected ? 1 : 0.88))
                 if [.connecting, .reasserting, .disconnecting].contains(vpn.status) {
                     ProgressView().tint(red).offset(y: size * 0.35)
                 }
-            }.frame(width: size, height: size).orbitControl(size / 2)
+            }.frame(width: size, height: size).orbitGravityGlass(size / 2)
+                .background { Circle().strokeBorder(Color.white.opacity(connected ? 0.25 : 0.12), lineWidth: 2).blur(radius: 7).allowsHitTesting(false) }
         }.accessibilityLabel(active ? "Отключить VPN" : "Подключить VPN")
             .accessibilityValue(vpn.label).disabled(adaptive.busy && !active || vpn.status == .disconnecting)
     }
@@ -381,7 +387,7 @@ struct Dashboard: View {
                     if active { Text("Выбор профиля — для следующего подключения").font(.caption2).foregroundStyle(.secondary).padding(6) }
                     Divider().opacity(0.18)
                     Button { toggleLocations(false); tab = 1 } label: { Label("Все серверы и импорт", systemImage: "list.bullet").frame(maxWidth: .infinity).padding(12) }.font(.subheadline)
-                }.orbitPanel(23).transition(.move(edge: .bottom).combined(with: .opacity))
+                }.orbitGravityGlass(23, expanded: true).transition(.move(edge: .bottom).combined(with: .opacity))
             }
             VStack(spacing: 0) {
                 Button { toggleLocations(!expandedLocations) } label: { serverRow(selectedServer, arrow: true) }
@@ -390,7 +396,7 @@ struct Dashboard: View {
                     Text("Настройки конфига").font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).frame(minHeight: 44)
                 }
-            }.orbitPanel(23)
+            }.orbitGravityGlass(23)
         }
     }
     private func openSelectedConfig() {

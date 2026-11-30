@@ -55,6 +55,7 @@ struct OrbitGlobe: UIViewRepresentable {
     var markers: [OrbitMapMarker] = []
     var selected: UUID? = nil
     var interactive = true
+    var rebirthToken = 0
     var onInteract: () -> Void = {}
     var onSelect: (UUID) -> Void = { _ in }
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -72,6 +73,26 @@ struct OrbitGlobe: UIViewRepresentable {
         var onInteract: () -> Void = {}
         var onSelect: (UUID) -> Void = { _ in }
         weak var view: SCNView?
+        let rebirth = OrbitRebirth()
+        var lastRebirthToken = 0
+        var rimBaseOpacity: CGFloat = 0.65
+        func startRebirth() {
+            guard let view, let root = view.scene?.rootNode else { return }
+            resumeWork?.cancel(); resumeWork = nil
+            let a = globe.presentation.eulerAngles, b = cloud.presentation.eulerAngles
+            setSpin(false)
+            globe.removeAction(forKey: "inertia"); cloud.removeAction(forKey: "inertia")
+            globe.eulerAngles = a; cloud.eulerAngles = b
+            suspended = true
+            rebirth.start(root: root, globe: globe, cloud: cloud, rim: rim, markers: points, camera: view.pointOfView?.camera, rimOpacity: rimBaseOpacity) { [weak self] in
+                guard let self else { return }
+                self.suspended = false
+                self.view?.isUserInteractionEnabled = self.interactive
+                self.setSpin(self.autoMotion)
+            }
+            view.isUserInteractionEnabled = !rebirth.running && interactive
+            view.isPlaying = true
+        }
         @objc func tap(_ gesture: UITapGestureRecognizer) {
             guard interactive, let view else { return }
             // Only choose frontmost visible red marker, not a marker behind the planet.
@@ -90,7 +111,7 @@ struct OrbitGlobe: UIViewRepresentable {
                 }
                 rotation = enabled
             }
-            view?.isPlaying = enabled || suspended
+            view?.isPlaying = enabled || suspended || rebirth.running
             view?.setNeedsDisplay()
         }
         func interrupt() {
@@ -209,10 +230,10 @@ struct OrbitGlobe: UIViewRepresentable {
         camera.position = SCNVector3(0,0,5)
         scene.rootNode.addChildNode(camera); view.pointOfView = camera
         let ambient = SCNNode(); ambient.light = SCNLight(); ambient.light?.type = .ambient
-        ambient.light?.color = UIColor(red: 0.52, green: 0.45, blue: 0.75, alpha: 1)
+        ambient.light?.color = UIColor(red: 0.62, green: 0.68, blue: 0.78, alpha: 1)
         ambient.light?.intensity = 230; scene.rootNode.addChildNode(ambient)
         let sun = SCNNode(); sun.light = SCNLight(); sun.light?.type = .directional
-        sun.light?.color = UIColor(red: 0.86, green: 0.81, blue: 1, alpha: 1)
+        sun.light?.color = UIColor(red: 0.94, green: 0.96, blue: 1, alpha: 1)
         sun.light?.intensity = 780; sun.eulerAngles = SCNVector3(-0.4,-0.65,0)
         scene.rootNode.addChildNode(sun)
         c.surface.lightingModel = .blinn
@@ -249,13 +270,14 @@ struct OrbitGlobe: UIViewRepresentable {
     }
     func updateUIView(_ view: SCNView, context: Context) {
         let c = context.coordinator; c.onSelect = onSelect; c.onInteract = onInteract; c.interactive = interactive
-        view.isUserInteractionEnabled = interactive
+        view.isUserInteractionEnabled = interactive && !c.rebirth.running
         let strength = max(0,min(1,glow))
         c.surface.diffuse.intensity = celestial ? (connected ? 0.85 : 0.56) : (connected ? 0.65 : 0.43)
         c.surface.emission.intensity = celestial ? (connected ? 0.85 : 0.60) : 0.35
         c.cloudMaterial.transparency = celestial ? 0.56 : 0.28
-        c.rimMaterial.diffuse.contents = UIColor(red: 0.73, green: 0.60, blue: 1, alpha: CGFloat(strength * (connected ? 0.92 : 0.55)))
-        c.rim.opacity = CGFloat(strength)
+        c.rimMaterial.diffuse.contents = UIColor(red: 0.60, green: 0.74, blue: 0.89, alpha: CGFloat(strength * (connected ? 0.58 : 0.38)))
+        c.rimBaseOpacity = CGFloat(strength)
+        if !c.rebirth.running { c.rim.opacity = c.rimBaseOpacity }
         if c.markerSnapshot != markers || c.selection != selected {
             c.points.childNodes.forEach { $0.removeFromParentNode() }
             for marker in markers {
@@ -279,12 +301,18 @@ struct OrbitGlobe: UIViewRepresentable {
             c.markerSnapshot = markers; c.selection = selected
         }
         c.autoMotion = motion && !ProcessInfo.processInfo.isLowPowerModeEnabled && selected == nil
-        c.setSpin(c.autoMotion && !c.suspended)
+        if !motion && c.rebirth.running { c.rebirth.stop() }
+        if c.lastRebirthToken != rebirthToken {
+            c.lastRebirthToken = rebirthToken
+            if rebirthToken != 0 && motion && interactive && !ProcessInfo.processInfo.isLowPowerModeEnabled { c.startRebirth() }
+        }
+        c.setSpin(c.autoMotion && !c.suspended && !c.rebirth.running)
         view.preferredFramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
         view.setNeedsDisplay()
     }
     static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {
         coordinator.resumeWork?.cancel(); coordinator.resumeWork = nil
+        coordinator.rebirth.stop()
         view.isPlaying = false; view.scene = nil
     }
 }
