@@ -1,5 +1,5 @@
 name: ORBIT Singularity — Liquid Glass 60 FPS
-# Gravity: UI-only revision; preserve all core/source/HEV/geodata/art cache keys.
+# Gravity: UI-only revision; preserve all core/source/HEV/geodata/art cache keys; prevent stale animation replay.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:

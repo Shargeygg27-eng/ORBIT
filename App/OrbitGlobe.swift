@@ -220,6 +220,8 @@ struct OrbitGlobe: UIViewRepresentable {
     }
     func makeUIView(context: Context) -> SCNView {
         let c = context.coordinator, view = SCNView(), scene = SCNScene()
+        // A recreated dashboard must not replay an old connection animation.
+        c.lastRebirthToken = rebirthToken
         c.view = view; view.scene = scene; view.backgroundColor = .clear
         view.isOpaque = false; view.antialiasingMode = .multisampling2X
         view.preferredFramesPerSecond = 60
