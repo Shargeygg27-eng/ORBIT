@@ -14,6 +14,9 @@ import Foundation
         precondition(OrbitAdaptiveRank.score([variable, good], mode: .speed, now: now) == 100)
         precondition(OrbitAdaptiveRank.parallelism(constrained: false) == 3)
         precondition(OrbitAdaptiveRank.parallelism(constrained: true) == 1)
+        let older = OrbitProbeSample(date: now.addingTimeInterval(-1), delay: 500)
+        precondition(OrbitAdaptiveRank.score([good, older], mode: .speed, now: now) == 100)
+        precondition(OrbitAdaptiveRank.score([failure, older], mode: .speed, now: now) == nil)
         print("Adaptive ranking checks passed")
     }
 }

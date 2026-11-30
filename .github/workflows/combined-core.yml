@@ -1,5 +1,5 @@
 name: ORBIT — Main Build
-# Build 18: snapshot IPC, diagnostics, packet counters and dual-runner validation.
+# Build 18: stabilize chronological adaptive ranking with insertion-order tie breaks.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:

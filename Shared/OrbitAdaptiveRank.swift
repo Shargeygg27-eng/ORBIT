@@ -18,7 +18,9 @@ enum OrbitAdaptiveRank {
     static func parallelism(constrained: Bool) -> Int { constrained ? 1 : 3 }
     static func score(_ samples: [OrbitProbeSample], mode: Mode, now: Date = Date(), network: String? = nil, transportRevision: String? = nil, method: String? = nil) -> Double? {
         let recent = samples.filter {  $0.method == method && $0.unsupported != true && $0.transportRevision == transportRevision && (network == nil || $0.network == network) && now.timeIntervalSince($0.date) >= 0 && now.timeIntervalSince($0.date) <= 900 }
-        guard let last = recent.max(by: { $0.date < $1.date }), let delay = last.delay, delay >= 0 else { return nil }
+        guard let last = recent.enumerated().max(by: { a, b in
+            a.element.date == b.element.date ? a.offset < b.offset : a.element.date < b.element.date
+        })?.element, let delay = last.delay, delay >= 0 else { return nil }
         let valid = recent.compactMap(\.delay).filter { $0 >= 0 }
         guard !valid.isEmpty else { return nil }
         if mode == .speed { return Double(delay) }
