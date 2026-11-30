@@ -1,8 +1,8 @@
-name: Build unsigned xray
+name: Build ORBIT 1.0.0 candidate
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, orbit-1.0-candidate]
 jobs:
   build:
     runs-on: macos-15
@@ -23,17 +23,32 @@ jobs:
           mkdir -p App/Assets.xcassets/AppIcon.appiconset
           swift -e 'import AppKit; let s = NSSize(width:1024,height:1024); let im = NSImage(size:s); im.lockFocus(); NSColor.black.setFill(); NSBezierPath(rect:NSRect(origin:.zero,size:s)).fill(); NSColor.white.setStroke(); let p = NSBezierPath(ovalIn:NSRect(x:192,y:192,width:640,height:640)); p.lineWidth=28; p.stroke(); NSColor.systemRed.setFill(); NSBezierPath(ovalIn:NSRect(x:720,y:690,width:84,height:84)).fill(); im.unlockFocus(); let rep = NSBitmapImageRep(data:im.tiffRepresentation!)!; try rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:"App/Assets.xcassets/AppIcon.appiconset/icon.png"))'
           echo '{"images":[{"filename":"icon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}' > App/Assets.xcassets/AppIcon.appiconset/Contents.json
+      - name: Fetch and verify routing assets
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/orbit-geodata
+          cd /tmp/orbit-geodata
+          curl -fL --retry 3 https://github.com/v2fly/geoip/releases/latest/download/geoip.dat -o geoip.dat
+          curl -fL --retry 3 https://github.com/v2fly/geoip/releases/latest/download/geoip.dat.sha256sum -o geoip.dat.sha256sum
+          shasum -a 256 -c geoip.dat.sha256sum
+          curl -fL --retry 3 https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat -o dlc.dat
+          curl -fL --retry 3 https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat.sha256sum -o dlc.dat.sha256sum
+          shasum -a 256 -c dlc.dat.sha256sum
+          cp geoip.dat "$GITHUB_WORKSPACE/Tunnel/geoip.dat"
+          cp dlc.dat "$GITHUB_WORKSPACE/Tunnel/geosite.dat"
       - run: xcodegen generate
       - run: xcodebuild -resolvePackageDependencies -project ORBIT.xcodeproj -scheme ORBIT
       - run: xcodebuild -project ORBIT.xcodeproj -scheme ORBIT -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/ORBIT.app Payload/
-          zip -qr ORBIT-xray.ipa Payload
+          test -f Payload/ORBIT.app/PlugIns/OrbitTunnel.appex/geoip.dat
+          test -f Payload/ORBIT.app/PlugIns/OrbitTunnel.appex/geosite.dat
+          zip -qr ORBIT-1.0.0-candidate.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: ORBIT-xray
-          path: ORBIT-xray.ipa
+          name: ORBIT-1.0.0-candidate
+          path: ORBIT-1.0.0-candidate.ipa
       - name: Simulator visual verification
         run: |
           set -e
