@@ -1,0 +1,19 @@
+workflows:
+  orbit-ios:
+    name: ORBIT unsigned IPA (manual)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: "26.3"
+    cache:
+      cache_paths:
+        - $HOME/.orbit-ci-cache
+    scripts:
+      - name: Build and verify ORBIT
+        script: |
+          /bin/bash "$CM_BUILD_DIR/CoreBuild/build-codemagic.sh"
+    artifacts:
+      - codemagic-artifacts/*.ipa
+      - codemagic-artifacts/*.sha256
+      - codemagic-artifacts/*.tar.gz
+      - codemagic-artifacts/THIRD_PARTY_NOTICES.md
