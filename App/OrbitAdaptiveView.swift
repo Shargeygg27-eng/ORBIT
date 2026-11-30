@@ -7,6 +7,7 @@ struct OrbitAdaptiveView: View {
     @ObservedObject var adaptive: OrbitAdaptive
     @AppStorage("orbit.adaptive.mode") private var mode = OrbitAdaptiveRank.Mode.stability.rawValue
     @AppStorage("orbit.adaptive.autoSelect") private var autoSelect = false
+    @AppStorage("orbit.adaptive.failover") private var failover = false
     @Environment(\.dismiss) private var dismiss
     private var selectedMode: OrbitAdaptiveRank.Mode { .init(rawValue: mode) ?? .stability }
     private var offline: Bool { [.invalid, .disconnected].contains(vpn.status) }
@@ -18,8 +19,11 @@ struct OrbitAdaptiveView: View {
                         ForEach(OrbitAdaptiveRank.Mode.allCases) { Text($0.title).tag($0.rawValue) }
                     }
                     Toggle("Автоподбор при подключении", isOn: $autoSelect)
+                    Toggle("Резервные серверы", isOn: $failover)
+                    Text("До двух свежих проверенных альтернатив. Используются при неудачном восстановлении ядра, если включено восстановление в настройках сети. Не выявляет все отказы удалённого сервера.").font(.caption)
+                    LabeledContent("Тип сети", value: adaptive.networkKind ?? "Не определён")
                     Text("Использует только успешные проверки не старше 15 минут. Если подходящих результатов нет, остаётся выбранный вручную сервер.").font(.caption)
-                    if let best = store.recommended(mode: selectedMode) {
+                    if let kind = adaptive.networkKind, let best = store.recommended(mode: selectedMode, network: kind) {
                         LabeledContent("Рекомендация", value: best.name)
                         Button("Выбрать рекомендованный") { store.selected = best.id }
                             .disabled(!offline || adaptive.busy)

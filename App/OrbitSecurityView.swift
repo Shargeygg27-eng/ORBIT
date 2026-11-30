@@ -27,6 +27,9 @@ struct OrbitSecurityView: View {
                         LabeledContent("MTU", value: String(info.mtu))
                         LabeledContent("Восстановление", value: info.recovering ? "В процессе" : "Нет")
                         LabeledContent("Попытки за сессию", value: String(info.recoveryCount))
+                        if let id = info.activeProfileID { LabeledContent("Активный профиль", value: store.servers.first { $0.id == id }?.name ?? "Недоступен в каталоге") }
+                        LabeledContent("Переключений на резерв", value: String(info.failoverCount))
+                        LabeledContent("Осталось резервов", value: String(info.remainingAlternatives))
                         LabeledContent("Обновлено", value: info.sampledAt.formatted(date: .omitted, time: .standard))
                     } else {
                         Text(vpn.checkingStatus ? "Запрашиваем состояние расширения…" : "Нет подтверждённых данных активного туннеля.")

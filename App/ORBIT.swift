@@ -16,6 +16,7 @@ struct Dashboard: View {
     @StateObject private var adaptive = OrbitAdaptive()
     @AppStorage("orbit.adaptive.mode") private var adaptiveMode = OrbitAdaptiveRank.Mode.stability.rawValue
     @AppStorage("orbit.adaptive.autoSelect") private var autoSelect = false
+    @AppStorage("orbit.adaptive.failover") private var failover = false
     @State private var showAdaptive = false
     @State private var tab = 0
     @State private var showImport = false
@@ -50,10 +51,11 @@ struct Dashboard: View {
                                     Button {
                                         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
                                         Task {
-                                            if !active && autoSelect, let best = store.recommended(mode: .init(rawValue: adaptiveMode) ?? .stability) {
+                                            if !active && autoSelect, let kind = adaptive.networkKind, let best = store.recommended(mode: .init(rawValue: adaptiveMode) ?? .stability, network: kind) {
                                                 store.selected = best.id
                                             }
-                                            await vpn.toggle(link: store.link)
+                                            let plan = !active && failover && adaptive.networkKind != nil ? store.failoverPlan(mode: .init(rawValue: adaptiveMode) ?? .stability, network: adaptive.networkKind) : nil
+                                            await vpn.toggle(link: store.link, plan: plan, profileID: store.selected)
                                         }
                                     } label: {
                                         Image(systemName: "power")

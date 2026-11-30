@@ -3,6 +3,7 @@ import Foundation
 struct OrbitProbeSample: Codable, Hashable {
     let date: Date
     let delay: Int?
+    var network: String? = nil
 }
 
 enum OrbitAdaptiveRank {
@@ -11,8 +12,8 @@ enum OrbitAdaptiveRank {
         var id: String { rawValue }
         var title: String { self == .speed ? "Скорость" : "Стабильность" }
     }
-    static func score(_ samples: [OrbitProbeSample], mode: Mode, now: Date = Date()) -> Double? {
-        let recent = samples.filter { now.timeIntervalSince($0.date) >= 0 && now.timeIntervalSince($0.date) <= 900 }
+    static func score(_ samples: [OrbitProbeSample], mode: Mode, now: Date = Date(), network: String? = nil) -> Double? {
+        let recent = samples.filter { (network == nil || $0.network == network) && now.timeIntervalSince($0.date) >= 0 && now.timeIntervalSince($0.date) <= 900 }
         guard let last = recent.last, let delay = last.delay, delay >= 0 else { return nil }
         let valid = recent.compactMap(\.delay).filter { $0 >= 0 }
         guard !valid.isEmpty else { return nil }

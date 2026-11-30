@@ -15,4 +15,7 @@ struct OrbitTunnelStatus: Codable {
     let recovering: Bool
     let recoveryCount: Int
     let lastRecovery: Date?
+    let activeProfileID: UUID?
+    let failoverCount: Int
+    let remainingAlternatives: Int
 }

@@ -14,6 +14,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var startedAt: Date?
     private var watchdog: DispatchSourceTimer?
     private var activeProfile: String?
+    private var activeProfileID: UUID?
+    private var alternatives: [OrbitFailoverPlan.Candidate] = []
+    private var failoverCount = 0
     private var pathMonitor: NWPathMonitor?
     private var pathSignature: String?
     private var pathAvailable = true
@@ -32,10 +35,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
         let network: OrbitNetworkSettings
-        do { network = try OrbitNetworkSettings.decode(options?[OrbitNetworkSettings.optionKey] as? Data) }
+        let plan: OrbitFailoverPlan?
+        let profileID = (options?["orbitProfileID"] as? String).flatMap(UUID.init(uuidString:))
+        do {
+            network = try OrbitNetworkSettings.decode(options?[OrbitNetworkSettings.optionKey] as? Data)
+            plan = try OrbitFailoverPlan.decode(options?[OrbitFailoverPlan.optionKey] as? Data, primary: profile)
+        }
         catch { completionHandler(error); return }
         queue.async {
-            guard self.pendingStart == nil, self.bridge == nil else {
+            guard self.pendingStart == nil, self.bridge == nil, self.activeNetwork == nil else {
                 completionHandler(TunnelFailure.busy); return
             }
             self.generation += 1
@@ -48,6 +56,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     do {
                         try self.startBridge(profile: profile, network: network)
                         self.activeProfile = profile
+                        self.activeProfileID = profileID ?? plan?.primaryID
+                        self.alternatives = network.effectiveRecovery ? (plan?.alternatives ?? []) : []
+                        self.failoverCount = 0
                         self.activeNetwork = network
                         self.startedAt = Date()
                         self.sessionID = UUID()
@@ -131,8 +142,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard self.pathAvailable, let profile = self.activeProfile, let network = self.activeNetwork else { return }
             self.recoveryCount += 1
             self.lastRecovery = Date()
+            var candidate = profile
+            var candidateID = self.activeProfileID
+            // Retry the current profile first, then consume at most two alternatives.
+            if self.recovery.attempts > 1, !self.alternatives.isEmpty {
+                let next = self.alternatives.removeFirst()
+                candidate = next.link
+                candidateID = next.id
+            }
             do {
-                try self.startBridge(profile: profile, network: network)
+                try self.startBridge(profile: candidate, network: network)
+                if candidate != profile { self.failoverCount += 1 }
+                self.activeProfile = candidate
+                self.activeProfileID = candidateID
                 self.recovering = false
                 self.reasserting = false
                 self.healthySince = Date()
@@ -171,7 +193,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 dnsMode: network.effectiveDNSMode.rawValue, quietLogs: network.effectiveQuietLogs,
                 hasDirectRules: network.rules.contains { $0.enabled && $0.target == .direct },
                 mtu: network.mtu, sampledAt: Date(), startedAt: self.startedAt,
-                recovering: self.recovering, recoveryCount: self.recoveryCount, lastRecovery: self.lastRecovery)
+                recovering: self.recovering, recoveryCount: self.recoveryCount, lastRecovery: self.lastRecovery,
+                activeProfileID: self.activeProfileID, failoverCount: self.failoverCount, remainingAlternatives: self.alternatives.count)
             completionHandler?(try? JSONEncoder().encode(status))
         }
     }
@@ -237,6 +260,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         reasserting = false
         activeNetwork = nil
         activeProfile = nil
+        activeProfileID = nil
+        alternatives.removeAll()
         startedAt = nil
         healthySince = nil
         stopBridge()

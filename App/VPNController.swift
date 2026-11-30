@@ -33,7 +33,7 @@ import Combine
             Task { @MainActor in self?.status = self?.manager?.connection.status ?? .invalid }
         }
     }
-    func toggle(link: String) async {
+    func toggle(link: String, plan: OrbitFailoverPlan? = nil, profileID: UUID? = nil) async {
         guard !toggling else { return }
         toggling = true; defer { toggling = false }
         errorMessage = ""
@@ -52,7 +52,10 @@ import Combine
             try await manager.loadFromPreferences()
             guard let session = manager.connection as? NETunnelProviderSession else { throw NSError(domain: "ORBIT", code: 3) }
             let network = try OrbitNetworkSettings.load().encoded()
-            try session.startTunnel(options: ["serverLink": link as NSString, OrbitNetworkSettings.optionKey: network as NSData])
+            var options: [String: NSObject] = ["serverLink": link as NSString, OrbitNetworkSettings.optionKey: network as NSData]
+            if let profileID { options["orbitProfileID"] = profileID.uuidString as NSString }
+            if let plan { options[OrbitFailoverPlan.optionKey] = try JSONEncoder().encode(plan.validated(primary: link)) as NSData }
+            try session.startTunnel(options: options)
             status = session.status
         } catch { errorMessage = error.localizedDescription }
     }

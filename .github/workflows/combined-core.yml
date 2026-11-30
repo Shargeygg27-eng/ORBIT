@@ -101,6 +101,8 @@ jobs:
           "$RUNNER_TEMP/recovery-checks"
           swiftc Shared/OrbitAdaptiveRank.swift CoreBuild/AdaptiveChecks.swift -o "$RUNNER_TEMP/adaptive-checks"
           "$RUNNER_TEMP/adaptive-checks"
+          swiftc Shared/OrbitProfile.swift Shared/OrbitAdaptiveRank.swift Shared/OrbitFailoverPlan.swift CoreBuild/FailoverChecks.swift -o "$RUNNER_TEMP/failover-checks"
+          "$RUNNER_TEMP/failover-checks"
       - name: Generate project and resolve packages
         working-directory: orbit-app
         run: |
