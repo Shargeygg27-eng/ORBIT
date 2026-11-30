@@ -70,6 +70,7 @@ struct OrbitQRShareView: View {
     let server: OrbitServer
     @State private var authorized = false
     @State private var message = ""
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
@@ -92,6 +93,8 @@ struct OrbitQRShareView: View {
                 if !message.isEmpty { Text(message).font(.caption) }
                 if authorized && qr == nil { Text("Профиль слишком большой для QR.").font(.caption) }
             }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).orbitPage("Поделиться профилем")
+                .onChange(of: scenePhase) { _, phase in if phase == .background { authorized = false } }
+                .onDisappear { authorized = false }
 
         }.preferredColorScheme(.dark)
     }

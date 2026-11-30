@@ -32,12 +32,18 @@ import Network
         guard !busy, store.vaultAvailable, [.invalid, .disconnected].contains(vpn.status) else { return }
         guard let network = networkKind else { message = "Сеть недоступна или ещё не определена."; return }
         let transport = OrbitNetworkSettings.load().effectiveTransport
-        let profiles = Array(store.servers.prefix(100))
+        let profiles = store.servers
         guard !profiles.isEmpty else { message = "Добавьте серверы."; return }
         busy = true; completed = 0; total = profiles.count; message = ""
         scanTask = Task { [weak self] in
             guard let self else { return }
-            defer { self.busy = false; self.scanTask = nil }
+            var pending: [(id: UUID, link: String, sample: OrbitProbeSample)] = []
+            defer {
+                if !pending.isEmpty {
+                    do { try store.recordProbeBatch(pending) } catch { self.message = "Часть результатов не удалось сохранить." }
+                }
+                self.busy = false; self.scanTask = nil
+            }
             var offset = 0
             while offset < profiles.count {
                 guard !Task.isCancelled, self.networkKind == network, [.invalid, .disconnected].contains(vpn.status) else {
@@ -67,12 +73,15 @@ import Network
                      sample: OrbitProbeSample(date: Date(), delay: results[index], network: network,
                                               transportRevision: transport.revision, method: "tcp", unsupported: candidates[index] == nil))
                 }
-                do { try store.recordProbeBatch(readings) }
-                catch { self.message = "Не удалось сохранить результат."; return }
+                pending.append(contentsOf: readings)
+                if pending.count >= 12 || end == profiles.count {
+                    do { try store.recordProbeBatch(pending); pending.removeAll(keepingCapacity: true) }
+                    catch { self.message = "Не удалось сохранить результат."; return }
+                }
                 self.completed += end - offset
                 offset = end
             }
-            self.message = profiles.count < store.servers.count ? "Проверены первые 100 профилей." : "Проверка завершена."
+            self.message = "Проверка завершена."
         }
     }
 

@@ -79,6 +79,15 @@ struct OrbitGlobe: UIViewRepresentable {
         let globe = SCNNode(), cloud = SCNNode(), points = SCNNode(), rim = SCNNode()
         let surface = SCNMaterial(), cloudMaterial = SCNMaterial(), rimMaterial = SCNMaterial()
         var markerSnapshot: [OrbitMapMarker] = []
+        var markerNodes: [UUID: SCNNode] = [:]
+        lazy var normalMarker: SCNSphere = makeMarker(radius: 0.016)
+        lazy var selectedMarker: SCNSphere = makeMarker(radius: 0.024)
+        private func makeMarker(radius: CGFloat) -> SCNSphere {
+            let sphere = SCNSphere(radius: radius)
+            let material = SCNMaterial(); material.lightingModel = .constant
+            material.diffuse.contents = UIColor.systemRed; material.emission.contents = UIColor.systemRed
+            sphere.materials = [material]; return sphere
+        }
         var selection: UUID?
         var rotation = false
         var autoMotion = false
@@ -361,14 +370,15 @@ struct OrbitGlobe: UIViewRepresentable {
         c.rimBaseOpacity = CGFloat(strength)
         if !c.rebirth.running { c.rim.opacity = c.rimBaseOpacity }
         if c.markerSnapshot != markers || c.selection != selected {
-            c.points.childNodes.forEach { $0.removeFromParentNode() }
+            let retained = Set(markers.map(\.id))
+            for id in Array(c.markerNodes.keys) where !retained.contains(id) { c.markerNodes.removeValue(forKey: id)?.removeFromParentNode() }
             for marker in markers {
-                let dot = SCNNode(geometry: SCNSphere(radius: marker.id == selected ? 0.024 : 0.016))
-                let mat = SCNMaterial(); mat.lightingModel = .constant
-                mat.diffuse.contents = UIColor.systemRed; mat.emission.contents = UIColor.systemRed
-                dot.geometry?.materials = [mat]; dot.name = marker.id.uuidString
+                let dot: SCNNode
+                if let existing = c.markerNodes[marker.id] { dot = existing }
+                else { dot = SCNNode(); dot.name = marker.id.uuidString; c.markerNodes[marker.id] = dot; c.points.addChildNode(dot) }
+                let geometry = marker.id == selected ? c.selectedMarker : c.normalMarker
+                if dot.geometry !== geometry { dot.geometry = geometry }
                 dot.position = point(marker.location.longitude, marker.location.latitude, 1.033)
-                c.points.addChildNode(dot)
             }
             if c.selection != selected, let target = markers.first(where: { $0.id == selected }) {
                 c.resumeWork?.cancel(); c.resumeWork = nil; c.suspended = false

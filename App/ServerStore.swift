@@ -108,8 +108,10 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     func recordProbeBatch(_ readings: [(id: UUID, link: String, sample: OrbitProbeSample)]) throws {
         var next = servers
         var changed = false
+        var indexed: [UUID: Int] = [:]
+        for (index, server) in next.enumerated() where indexed[server.id] == nil { indexed[server.id] = index }
         for reading in readings {
-            guard let index = next.firstIndex(where: { $0.id == reading.id && $0.link == reading.link }) else { continue }
+            guard let index = indexed[reading.id], next[index].link == reading.link else { continue }
             next[index].probeSamples = Array(((next[index].probeSamples ?? []) + [reading.sample]).suffix(5))
             changed = true
         }

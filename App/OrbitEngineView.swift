@@ -36,6 +36,7 @@ struct OrbitEngineView: View {
                         LabeledContent("Обновлено", value: status.sampledAt.formatted(date: .omitted, time: .standard))
                     } else {
                         Text(vpn.checkingStatus ? "Запрашиваем состояние…" : "Нет подтверждённого состояния активного туннеля.").font(.caption)
+                        Text(vpn.ipcDetail).font(.caption).foregroundStyle(.secondary)
                         LabeledContent("Память туннеля", value: [.connected, .reasserting].contains(vpn.status) ? "Нет данных" : "Не запущен")
                     }
                     Button("Обновить состояние") { vpn.refreshTunnelStatus() }
