@@ -47,6 +47,14 @@ targets:
     type: app-extension
     platform: iOS
     sources: [Tunnel, Shared]
+    preBuildScripts:
+      - name: Compile small Rust network controller
+        script: /bin/bash "$SRCROOT/CoreBuild/build-rust-controller.sh"
+        inputFiles:
+          - $(SRCROOT)/RustController/src/lib.rs
+          - $(SRCROOT)/CoreBuild/build-rust-controller.sh
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/libOrbitController.a
     dependencies:
       - framework: Frameworks/OrbitCore.xcframework
         embed: false
@@ -61,4 +69,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.orbitvpn.client.tunnel
         INFOPLIST_FILE: Tunnel/Info.plist
         CODE_SIGN_ENTITLEMENTS: Tunnel/OrbitTunnel.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: CoreBuild/OrbitController.h
+        OTHER_LDFLAGS: '$(inherited) "$(DERIVED_FILE_DIR)/libOrbitController.a"'
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         SKIP_INSTALL: YES

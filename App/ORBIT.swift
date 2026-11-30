@@ -358,7 +358,7 @@ struct Dashboard: View {
         .fullScreenCover(isPresented: $showIntelligence) { OrbitIntelligenceView(store: store, vpn: vpn, metrics: metrics, adaptive: adaptive) }
         .fullScreenCover(isPresented: $showSubscriptions, onDismiss: { subscriptionPrefill = "" }) { OrbitSubscriptionsView(store: store, vpn: vpn, initialURL: subscriptionPrefill) }
         .fullScreenCover(isPresented: $showStudio) { OrbitStudioView() }
-        .fullScreenCover(isPresented: $showEngine) { OrbitEngineView(vpn: vpn) }
+        .fullScreenCover(isPresented: $showEngine) { OrbitEngineView(vpn: vpn, profile: selectedServer?.link) }
         .fullScreenCover(isPresented: $showTransport) { OrbitTransportView(store: store, vpn: vpn) }
         .fullScreenCover(isPresented: $showAdaptive) { OrbitAdaptiveView(store: store, vpn: vpn, adaptive: adaptive, scope: adaptiveScope) }
         .fullScreenCover(isPresented: $showSecurity) { OrbitSecurityView(store: store, vpn: vpn) }

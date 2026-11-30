@@ -70,7 +70,7 @@ struct OrbitIntelligenceView: View {
                 Button("Отмена", role: .cancel) {}
                 Button("Применить") { setDNS() }
             } message: { Text("Cloudflare DoH через прокси, A/AAAA. Настройка вступит в силу после переподключения. Остальные параметры сохранятся.") }
-            .fullScreenCover(isPresented: $showEngine) { OrbitEngineView(vpn: vpn) }
+            .fullScreenCover(isPresented: $showEngine) { OrbitEngineView(vpn: vpn, profile: store.servers.first(where: { $0.id == store.selected })?.link) }
             .fullScreenCover(isPresented: $showRouting) { OrbitNetworkSettingsView(vpn: vpn, scope: .routing) }
             .fullScreenCover(isPresented: $showSubscriptions) { OrbitSubscriptionsView(store: store, vpn: vpn) }
         }.preferredColorScheme(.dark)

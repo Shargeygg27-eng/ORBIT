@@ -3,6 +3,7 @@ import NetworkExtension
 
 struct OrbitEngineView: View {
     @ObservedObject var vpn: VPNController
+    var profile: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var choice = OrbitNetworkSettings.load().effectiveBridge
     @State private var engine = OrbitNetworkSettings.load().effectiveEngine
@@ -16,6 +17,7 @@ struct OrbitEngineView: View {
                     HStack { Image(systemName: "cpu").font(.system(size: 29, weight: .light)); VStack(alignment: .leading, spacing: 5) { Text(vpn.tunnelStatus?.activeEngine ?? engine.title).font(.title.weight(.light)); Text("Xray · Ferrum · sing-box · Mihomo").font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 12)
                     if [.connected, .reasserting].contains(vpn.status), let status = vpn.tunnelStatus {
                         LabeledContent("Версия активного ядра", value: status.version ?? "Не определена")
+                        LabeledContent("Контроллер", value: status.controllerVersion ?? "Не подтверждён")
                         LabeledContent("Активный мост", value: status.bridge)
                         if let reason = status.bridgeFallbackReason {
                             LabeledContent("Выбранный мост", value: status.requestedBridge ?? "HEV")
@@ -41,6 +43,9 @@ struct OrbitEngineView: View {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(item.title)
                                     Text(engineDetail(item)).font(.caption).foregroundStyle(.secondary)
+                                    if let reason = OrbitEngineCompatibility.reason(item, profile: profile, settings: OrbitNetworkSettings.load()) {
+                                        Text(reason).font(.caption2).foregroundStyle(.orange)
+                                    }
                                 }
                                 Spacer()
                             }.frame(minHeight: 44).contentShape(Rectangle())
@@ -68,7 +73,8 @@ struct OrbitEngineView: View {
                     }
                 }.orbitListRows()
                 Section("Совместимость") {
-                    Text("Сетевой мост переносит пакеты между iOS Network Extension и Xray. Он не меняет серверы StealthSurf, протокол или правила маршрутизации.").font(.footnote)
+                    Text("Сетевой мост переносит пакеты между iOS Network Extension и активным ядром. ORBIT Controller проверяет совместимость до запуска, не меняет исходный профиль и не ослабляет правила маршрутизации.").font(.footnote)
+                    Text("Статическая совместимость не подтверждает доступность сервера. Для Ferrum требуется обычный DNS.").font(.caption).foregroundStyle(.secondary)
                 }.orbitListRows()
             }.orbitList().orbitPage("Сетевой движок")
                 .alert("Экспериментальный HEV", isPresented: $confirmation) {
@@ -99,10 +105,11 @@ struct OrbitEngineView: View {
     }
     private func save() {
         do {
-            var settings = OrbitNetworkSettings.load()
+            var settings = try OrbitNetworkSettings.loadValidated()
             settings.bridgeChoice = choice
             settings.engineChoice = engine
             settings.ferrumStartupProbe = probe
+            if let reason = OrbitEngineCompatibility.reason(engine, profile: profile, settings: settings) { message = reason; return }
             UserDefaults.standard.set(try settings.encoded(), forKey: OrbitNetworkSettings.storageKey)
             message = "Сохранено. Применится при следующем подключении."
         } catch { message = "Несовместимые сетевые настройки. Для sing-box / Mihomo нужен обычный DNS и глобальный режим без пользовательских правил." }

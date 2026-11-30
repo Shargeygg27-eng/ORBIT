@@ -30,4 +30,5 @@ struct OrbitTunnelStatus: Codable {
     var memorySampledPeakBytes: UInt64? = nil
     var requestedBridge: String? = nil
     var bridgeFallbackReason: String? = nil
+    var controllerVersion: String? = nil
 }

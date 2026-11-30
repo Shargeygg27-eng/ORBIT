@@ -129,6 +129,7 @@ struct OrbitNetworkSettings: Codable, Equatable {
         guard (1280...1500).contains(mtu), rules.count <= 100 else { throw Invalid.settings }
         _ = try tunnelDNSServers()
         if [.singBox, .mihomo].contains(effectiveEngine), !nativeCompatible { throw Invalid.settings }
+        if effectiveEngine == .ferrum, effectiveDNSMode != .plain { throw Invalid.settings }
         if effectiveDNSMode == .split {
             guard effectiveSmartRouting, !effectiveStrictProtection, effectiveEngine != .ferrum else { throw Invalid.settings }
         }

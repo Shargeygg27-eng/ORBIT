@@ -42,8 +42,9 @@ final class FerrumEngine: ProxyEngine {
         let json = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
         let probe: XrayStartupProbeOptions? = settings.ferrumStartupProbe == true ? .init(url: "https://www.gstatic.com/generate_204", timeoutMs: 5000, outboundTag: "orbit-proxy") : nil
         let instance = try XrayCore(configJSON: json, geodataSearchDirectory: OrbitGeoStore.shared.assetDirectory, geodataSearchPolicy: .exclusive, startupProbe: probe)
-        do { try instance.start(); core = instance }
-        catch { try? instance.stop(); throw TunnelFailure.bridgeStart }
+        core = instance
+        do { try instance.start() }
+        catch { throw TunnelFailure.bridgeStart }
         return port
     }
     func stop() throws {
@@ -60,36 +61,27 @@ final class OrbitEngineSelector: ProxyEngine {
     var activeName: String? { if let native = active as? OrbitNativeEngine { return native.choice.title }; return active is FerrumEngine ? "Ferrum" : active is XrayEngine ? "Xray" : nil }
     func start(profile: String, settings: OrbitNetworkSettings) throws -> Int {
         guard active == nil else { throw TunnelFailure.busy }
-        if [.singBox, .mihomo].contains(settings.effectiveEngine) {
-            let native = OrbitNativeEngine(settings.effectiveEngine)
-            let port = try native.start(profile: profile, settings: settings)
-            active = native
-            return port
-        }
-        if settings.effectiveEngine == .automatic && settings.nativeCompatible {
-            for choice in [OrbitNetworkSettings.Engine.singBox, .mihomo] {
-                let native = OrbitNativeEngine(choice)
-                do {
-                    let port = try native.start(profile: profile, settings: settings)
-                    active = native
-                    return port
-                } catch { try? native.stop() }
+        let candidates = try OrbitRustController.plan(profile: profile, settings: settings)
+        var last: Error = TunnelFailure.invalidConfig
+        for choice in candidates {
+            let candidate: ProxyEngine
+            switch choice {
+            case .xray: candidate = xray
+            case .ferrum: candidate = FerrumEngine()
+            case .singBox, .mihomo: candidate = OrbitNativeEngine(choice)
+            case .automatic: throw TunnelFailure.invalidConfig
+            }
+            // Keep ownership even when start throws. Never proceed to another
+            // engine if cleanup fails.
+            active = candidate
+            do { return try candidate.start(profile: profile, settings: settings) }
+            catch {
+                last = error
+                do { try candidate.stop(); active = nil }
+                catch { throw TunnelFailure.busy }
             }
         }
-        if settings.effectiveEngine != .xray {
-            let rust = FerrumEngine()
-            do {
-                let port = try rust.start(profile: profile, settings: settings)
-                active = rust
-                return port
-            } catch {
-                try? rust.stop()
-                if settings.effectiveEngine == .ferrum { throw error }
-            }
-        }
-        let port = try xray.start(profile: profile, settings: settings)
-        active = xray
-        return port
+        throw last
     }
     func stop() throws {
         if let engine = active { try engine.stop(); active = nil }

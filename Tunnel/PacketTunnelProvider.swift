@@ -280,6 +280,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             status.geodata = OrbitGeoStore.shared.activeLabel
             status.geoUpdatePending = OrbitGeoStore.shared.pending
             status.activeEngine = self.engine.activeName
+            status.controllerVersion = "Rust · ABI 1"
             status.smartRouting = network.effectiveSmartRouting
             status.strictProtection = network.effectiveStrictProtection
             status.failClosed = self.failClosed
