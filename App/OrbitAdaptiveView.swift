@@ -25,7 +25,7 @@ struct OrbitAdaptiveView: View {
                     Toggle("Резервные серверы", isOn: $failover)
                     Text("До двух свежих проверенных альтернатив. Используются при неудачном восстановлении ядра, если включено восстановление в настройках сети. Не выявляет все отказы удалённого сервера.").font(.caption)
                     LabeledContent("Тип сети", value: adaptive.networkKind ?? "Не определён")
-                    Text("Использует только успешные проверки не старше 15 минут. Если подходящих результатов нет, остаётся выбранный вручную сервер.").font(.caption)
+                    Text("Использует только успешные TCP-проверки не старше 15 минут. Если подходящих результатов нет, остаётся выбранный вручную сервер.").font(.caption)
                     if let kind = adaptive.networkKind, let best = store.recommended(mode: selectedMode, network: kind) {
                         LabeledContent("Рекомендация", value: best.name)
                         Button("Выбрать рекомендованный") { store.selected = best.id }
@@ -43,8 +43,8 @@ struct OrbitAdaptiveView: View {
                     }.orbitListRows()
                 }
                 if scope != .auto {
-                Section("Проверка через Xray") {
-                    Text("При отключённом ORBIT выполняет HTTPS-запрос к www.gstatic.com через каждый прокси. Серверы StealthSurf проверяются наравне с другими. Это не ICMP-пинг.").font(.caption)
+                Section("TCP-пинг серверов") {
+                    Text("При отключённом ORBIT измеряется время TCP-подключения к адресу и порту сервера, включая DNS при необходимости. UDP-only профили не проверяются. TCP не подтверждает авторизацию прокси или доступность интернета.").font(.caption)
                     if adaptive.busy {
                         ProgressView(value: Double(adaptive.completed), total: Double(max(1, adaptive.total)))
                         Text("\(adaptive.completed) из \(adaptive.total)")
@@ -62,8 +62,8 @@ struct OrbitAdaptiveView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(server.name).lineLimit(1)
                             Text(server.stealthSurfConfigID == nil ? "Импорт" : "StealthSurf").font(.caption)
-                            if let sample = server.probeSamples?.last {
-                                Text(sample.delay.map { "\($0) мс" } ?? "Проверка не прошла")
+                            if let sample = server.latestTCPProbe {
+                                Text(sample.unsupported == true ? "TCP не поддерживается" : (sample.delay.map { "\($0) мс TCP" } ?? "Нет TCP-ответа"))
                                 Text(sample.date.formatted(date: .omitted, time: .shortened)).font(.caption2)
                             } else { Text("Не проверялся").font(.caption) }
                         }

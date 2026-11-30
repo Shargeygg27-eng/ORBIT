@@ -6,6 +6,7 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     let link: String
     var stealthSurfConfigID: Int? = nil
     var probeSamples: [OrbitProbeSample]? = nil
+    var latestTCPProbe: OrbitProbeSample? { probeSamples?.last(where: { $0.method == "tcp" }) }
     var subscription: OrbitSubscriptionSource? = nil
     var favorite: Bool? = nil
     var customName: String? = nil
@@ -61,18 +62,18 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         servers = next
         selected = next.first(where: { $0.stealthSurfConfigID == configID })?.id
     }
-    func recordProbe(id: UUID, testedLink: String, delay: Int?, network: String? = nil, transportRevision: String? = nil) throws {
+    func recordProbe(id: UUID, testedLink: String, delay: Int?, network: String? = nil, transportRevision: String? = nil, method: String? = nil, unsupported: Bool? = nil) throws {
         guard let index = servers.firstIndex(where: { $0.id == id && $0.link == testedLink }) else { return }
         var next = servers
         var samples = next[index].probeSamples ?? []
-        samples.append(OrbitProbeSample(date: Date(), delay: delay, network: network, transportRevision: transportRevision))
+        samples.append(OrbitProbeSample(date: Date(), delay: delay, network: network, transportRevision: transportRevision, method: method, unsupported: unsupported))
         next[index].probeSamples = Array(samples.suffix(5))
         try persist(next)
         servers = next
     }
     func ranked(mode: OrbitAdaptiveRank.Mode, network: String?) -> [OrbitServer] {
         servers.compactMap { server -> (OrbitServer, Double)? in
-            guard let score = OrbitAdaptiveRank.score(server.probeSamples ?? [], mode: mode, network: network, transportRevision: OrbitNetworkSettings.load().effectiveTransport.revision) else { return nil }
+            guard let score = OrbitAdaptiveRank.score(server.probeSamples ?? [], mode: mode, network: network, transportRevision: OrbitNetworkSettings.load().effectiveTransport.revision, method: "tcp") else { return nil }
             return (server, score)
         }.sorted { $0.1 < $1.1 }.map { $0.0 }
     }

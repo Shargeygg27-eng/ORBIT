@@ -85,9 +85,9 @@ struct Dashboard: View {
         GeometryReader { geo in
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
-            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 246))
+            let globeHeight = max(120, min(geo.size.width * 0.96, geo.size.height - 274))
             let introCenter = geo.size.height * 0.39
-            let statusHeight: CGFloat = 28
+            let statusHeight: CGFloat = 56
             let freeSpace = max(0, geo.size.height - (compact ? 3 : 6) - 54 - globeHeight - statusHeight - 10 - 136)
             let globeHomeCenter = CGFloat(54) + (compact ? 3 : 6) + freeSpace * 0.5 + globeHeight / 2
             let introShift = introCenter - globeHomeCenter
@@ -109,12 +109,14 @@ struct Dashboard: View {
                                 .offset(y: introHolding ? introShift : 0)
                                 .opacity(introHolding && !introRevealed ? 0 : 1)
                                 .zIndex(introPresented ? 2 : 0)
-                            Text(globeStatus)
-                                .font(.system(size: 12, weight: .medium)).tracking(0.7)
-                                .foregroundStyle(Color.white.opacity(connected ? 0.92 : 0.50))
-                                .frame(height: statusHeight).padding(.top, 10)
-                                .opacity(introHolding ? 0 : 1).allowsHitTesting(false)
-                                .accessibilityHidden(true)
+                            VStack(spacing: 5) {
+                                Text(globeStatus)
+                                    .font(.system(size: 12, weight: .medium)).tracking(0.7)
+                                    .foregroundStyle(Color.white.opacity(connected ? 0.92 : 0.50))
+                                if connected { exitIPRow }
+                            }
+                            .frame(height: statusHeight).padding(.top, 10)
+                            .opacity(introHolding ? 0 : 1)
                             Spacer(minLength: 0)
                         }
                         .frame(maxWidth: 600, maxHeight: .infinity)
@@ -159,7 +161,7 @@ struct Dashboard: View {
                                                 HStack(spacing: 8) {
                                                     VStack(alignment: .leading, spacing: 4) { Text(server.name).font(.system(size: 14, weight: .medium)).lineLimit(1); Text(server.stealthSurfConfigID != nil ? "StealthSurf" : server.subscription?.title ?? "Профиль").font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                                                     Spacer(minLength: 4)
-                                                    Text(server.probeSamples?.last.flatMap(\.delay).map { "\($0) мс" } ?? "—").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                                    Text(server.latestTCPProbe?.delay.map { "\($0) мс TCP" } ?? "—").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                                                     Image(systemName: store.selected == server.id ? "checkmark.circle.fill" : "chevron.right").font(.caption).foregroundStyle(appearance.theme.edge)
                                                 }.padding(.trailing, 12).frame(minHeight: 52).contentShape(Rectangle())
                                             }
@@ -196,6 +198,10 @@ struct Dashboard: View {
         .environment(\.orbitAppearance, appearance)
         .scrollIndicators(.hidden)
         .task { try? await vpn.load(); handleShortcut() }
+        .task(id: connected) {
+            if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
+            else { metrics.clearExit() }
+        }
         .task {
             guard introPresented else { introFinished = true; return }
             withAnimation(.easeInOut(duration: 0.85)) { introRevealed = true }
@@ -204,7 +210,12 @@ struct Dashboard: View {
             finishIntro()
         }
         .onChange(of: shortcutDestination) { _, _ in handleShortcut() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { handleShortcut() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { handleShortcut(); if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) } }
+        }
+        .onChange(of: vpn.tunnelStatus?.activeProfileID) { _, _ in
+            if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
+        }
         .onChange(of: vpn.errorMessage) { _, value in if !value.isEmpty { showVPNError = true } }
         .alert("Подключение", isPresented: $showVPNError) { Button("ОК", role: .cancel) {} } message: { Text(vpn.errorMessage) }
         .onChange(of: vpn.status) { _, value in
@@ -323,6 +334,17 @@ struct Dashboard: View {
             await vpn.toggle(link: store.link, plan: plan, profileID: store.selected)
         }
     }
+    private var exitIPRow: some View {
+        HStack(spacing: 7) {
+            Text(metrics.ipVersion).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(metrics.ipChecking && metrics.ip == "—" ? "Проверка…" : metrics.ip)
+                .font(.system(size: 12, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.55)
+                .textSelection(.enabled)
+            if let flag = metrics.ipFlag { Text(flag).font(.system(size: 17)) }
+        }.padding(.horizontal, 12).frame(maxWidth: 340)
+        .accessibilityElement(children: .combine)
+    }
     private func toggleLocations(_ value: Bool) {
         withAnimation(appearance.motion ? .easeInOut(duration: 0.24) : nil) { expandedLocations = value }
     }
@@ -355,7 +377,7 @@ struct Dashboard: View {
                 }
                 if let s = server {
                     let source = s.stealthSurfConfigID != nil ? "StealthSurf" : s.subscription?.title ?? s.mapLocation?.name ?? "Профиль"
-                    let delay = s.probeSamples?.last.flatMap(\.delay).map { "\($0) мс · последняя проверка" }
+                    let delay = s.latestTCPProbe?.delay.map { "\($0) мс TCP" }
                     Text(delay.map { source + " · " + $0 } ?? (source + " · без измерения")).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
                 } else { Text("Добавьте профиль или подписку").font(.system(size: 12)).foregroundStyle(.secondary) }
             }
@@ -457,7 +479,8 @@ struct Dashboard: View {
             }.padding(18).orbitPanel(25)
         case "Диагностика":
             VStack(spacing: 0) {
-                diagnosticRow("IP", metrics.ip, "location")
+                if connected { exitIPRow } else { diagnosticRow("IP", "—", "location") }
+                Text("Внешний IP: ipify. Страна — по встроенной GeoIP-базе, не по названию сервера.").font(.caption2).foregroundStyle(.secondary).padding(.vertical, 4)
                 diagnosticRow("HTTP-задержка", metrics.latency, "waveform")
                 diagnosticRow("Скорость", metrics.speed, "speedometer")
                 diagnosticRow("HTTP-разброс", metrics.httpVariation, "arrow.left.arrow.right")
@@ -519,7 +542,7 @@ struct Dashboard: View {
         }
         return list.sorted { a, b in
             if sortByDelay {
-                let x = a.probeSamples?.last?.delay ?? Int.max, y = b.probeSamples?.last?.delay ?? Int.max
+                let x = a.latestTCPProbe?.delay ?? Int.max, y = b.latestTCPProbe?.delay ?? Int.max
                 if x != y { return x < y }
             }
             if (a.favorite == true) != (b.favorite == true) { return a.favorite == true }

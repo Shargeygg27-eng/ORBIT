@@ -127,7 +127,7 @@ struct OrbitIntelligenceView: View {
         let settings = try? OrbitNetworkSettings.loadValidated()
         switch intent {
         case .recommend:
-            if let n = adaptive.networkKind, store.recommended(mode: .stability, network: n) != nil { append("Есть свежая успешная HTTPS-проверка для текущего типа сети. Можно выбрать рекомендацию. Это не гарантия скорости.") }
+            if let n = adaptive.networkKind, store.recommended(mode: .stability, network: n) != nil { append("Есть свежая успешная TCP-проверка для текущего типа сети. Можно выбрать рекомендацию. Это не гарантия скорости или работоспособности прокси.") }
             else { append("Нет свежих успешных измерений. Отключите VPN и запустите проверку серверов.") }
         case .security:
             guard let settings else { append("Сетевые настройки не читаются. Проверьте Security Center."); return }

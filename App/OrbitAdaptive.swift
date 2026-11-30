@@ -3,7 +3,7 @@ import Combine
 import NetworkExtension
 import Network
 
-/// Native Xray proxy probes, isolated in the app process, never inside the active VPN core.
+/// Direct TCP endpoint probes in the app process, only while ORBIT is disconnected.
 @MainActor final class OrbitAdaptive: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var completed = 0
@@ -27,7 +27,6 @@ import Network
     }
     deinit { monitor.cancel() }
     private var scanTask: Task<Void, Never>?
-    private let worker = DispatchQueue(label: "orbit.adaptive.probe", qos: .utility)
 
     func scan(store: ServerStore, vpn: VPNController) {
         guard !busy, store.vaultAvailable, [.invalid, .disconnected].contains(vpn.status) else { return }
@@ -43,27 +42,13 @@ import Network
                 guard !Task.isCancelled, [.invalid, .disconnected].contains(vpn.status) else {
                     self.message = "Проверка остановлена."; return
                 }
-                let delay: Int? = await withCheckedContinuation { continuation in
-                    self.worker.async {
-                        let api = XrayV3API()
-                        do {
-                            let input = try OrbitProfile.coreInput(profile.link)
-                            let json = input.hasPrefix("{") ? input : try api.convertShareLinks(input)
-                            guard let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
-                                  let outbounds = root["outbounds"] as? [[String: Any]], outbounds.count == 1 else {
-                                continuation.resume(returning: nil); return
-                            }
-                            let effective = try transport.apply(root)
-                            let data = try JSONSerialization.data(withJSONObject: ["outbounds": effective])
-                            let result = try api.probe([.init(xrayJson: String(decoding: data, as: UTF8.self), outboundTag: "orbit-proxy")]).first
-                            continuation.resume(returning: result.flatMap { $0.success && $0.delay >= 0 ? $0.delay : nil })
-                        } catch { continuation.resume(returning: nil) }
-                    }
-                }
+                let endpoint = OrbitTCPProbe.endpoint(profile.link)
+                let delay: Int?
+                if let endpoint { delay = await OrbitTCPProbe.measure(endpoint) } else { delay = nil }
                 guard !Task.isCancelled, [.invalid, .disconnected].contains(vpn.status) else {
                     self.message = "Проверка остановлена."; return
                 }
-                do { try store.recordProbe(id: profile.id, testedLink: profile.link, delay: delay, network: network, transportRevision: transport.revision) }
+                do { try store.recordProbe(id: profile.id, testedLink: profile.link, delay: delay, network: network, transportRevision: transport.revision, method: "tcp", unsupported: endpoint == nil) }
                 catch { self.message = "Не удалось сохранить результат."; return }
                 self.completed += 1
             }

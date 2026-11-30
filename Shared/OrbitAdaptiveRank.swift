@@ -5,6 +5,8 @@ struct OrbitProbeSample: Codable, Hashable {
     let delay: Int?
     var network: String? = nil
     var transportRevision: String? = nil
+    var method: String? = nil
+    var unsupported: Bool? = nil
 }
 
 enum OrbitAdaptiveRank {
@@ -13,8 +15,8 @@ enum OrbitAdaptiveRank {
         var id: String { rawValue }
         var title: String { self == .speed ? "Скорость" : "Стабильность" }
     }
-    static func score(_ samples: [OrbitProbeSample], mode: Mode, now: Date = Date(), network: String? = nil, transportRevision: String? = nil) -> Double? {
-        let recent = samples.filter { $0.transportRevision == transportRevision && (network == nil || $0.network == network) && now.timeIntervalSince($0.date) >= 0 && now.timeIntervalSince($0.date) <= 900 }
+    static func score(_ samples: [OrbitProbeSample], mode: Mode, now: Date = Date(), network: String? = nil, transportRevision: String? = nil, method: String? = nil) -> Double? {
+        let recent = samples.filter {  $0.method == method && $0.unsupported != true && $0.transportRevision == transportRevision && (network == nil || $0.network == network) && now.timeIntervalSince($0.date) >= 0 && now.timeIntervalSince($0.date) <= 900 }
         guard let last = recent.last, let delay = last.delay, delay >= 0 else { return nil }
         let valid = recent.compactMap(\.delay).filter { $0 >= 0 }
         guard !valid.isEmpty else { return nil }
