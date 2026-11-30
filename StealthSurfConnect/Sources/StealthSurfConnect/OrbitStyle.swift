@@ -49,7 +49,7 @@ struct OrbitConnectPage: ViewModifier {
  let title: String
  @Environment(\.dismiss) private var dismiss
  func body(content: Content) -> some View {
-  content.tint(Color(red:0.81,green:0.74,blue:0.94)).foregroundStyle(.white)
+  content.scrollIndicators(.hidden).tint(Color(red:0.81,green:0.74,blue:0.94)).foregroundStyle(.white)
    .toggleStyle(OrbitConnectSwitch()).toolbar(.hidden,for:.navigationBar)
    .safeAreaInset(edge:.top,spacing:0) {
     HStack(spacing:13) {

@@ -116,3 +116,9 @@ The complete supported network-assistant workflow must work on iOS 17+ without A
 
 ## Clear Glass redesign
 - Transparent card surfaces, full-width hit regions, themed controls, custom compact back headers, full-screen navigation; server filters and real stored HTTP sample sorting, grouped settings, Intelligence orb and action tiles, local history timeline; same visual language throughout StealthSurf editor and account/subscription/routing screens. Native system permissions, destructive confirmation, share and menu presentations remain native where needed. No VPN core, tunnel, signing or API mutations changed. Actual visual and accessibility validation on iPhone still required.
+
+## Singularity pre-alpha
+- One persistent SceneKit Earth through launch and dashboard; offline binary rain, gravitational distortion, scan and geometric ORBIT wordmark, 4.3-second total, tap to skip, opt-out in Studio, skipped with Reduce Motion or Low Power Mode. No network activity required by intro.
+- Pan, pinch and inertial spin; manual rotation resumes automatic rotation after a brief idle interval when enabled. Red pins hidden during intro, shown during transition.
+- Unified diagnostic rows and hidden scroll indicators in app and StealthSurf. Existing VPN and HEV bridge implementation unchanged.
+- Visual timing, touch behavior and smoothness still require physical iPhone validation.
