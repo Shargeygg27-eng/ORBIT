@@ -46,6 +46,11 @@ extension SettingsDraft {
     public var customDNSURL: String { fields["custom_dns_url"] as? String ?? "" }
     public var dnsPreset: String { fields["dns_preset"] as? String ?? "" }
     public var grpcMultiMode: Bool { fields["grpc_multi_mode"] as? Bool == true }
+    public var loopbacks: Bool? { fields["use_loopbacks"] as? Bool }
+    public mutating func setLoopbacks(_ enabled: Bool) throws {
+        guard loopbacks != nil, ["vless","trojan","trojan-2901","vless-2410"].contains(protocolName) else { throw APIError.invalidSettings }
+        fields["use_loopbacks"] = enabled
+    }
     public var salamander: Bool { fields["use_salamander"] as? Bool == true }
     public mutating func setCustomDNS(_ url: String) throws {
         var copy = self
