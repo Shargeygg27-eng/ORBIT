@@ -34,6 +34,8 @@ struct Dashboard: View {
     @State private var globeFocus: UUID?
     @State private var rebirthToken = 0
     @State private var globePowerInFlight = false
+    @State private var fullExitAddress = ""
+    @State private var showFullExitAddress = false
     @State private var mapEditing: OrbitServer?
     @State private var mapCountry = "auto"
     @AppStorage("orbit.studio.haptics") private var haptics = true
@@ -334,16 +336,38 @@ struct Dashboard: View {
             await vpn.toggle(link: store.link, plan: plan, profileID: store.selected)
         }
     }
+    private var exitIPPreview: String {
+        if metrics.ipChecking && metrics.ip == "—" { return "Проверка…" }
+        let address = metrics.ip
+        guard metrics.ipVersion == "IPv6", address.count > 16 else { return address }
+        let groups = address.split(separator: ":", omittingEmptySubsequences: true)
+        if groups.count >= 4 {
+            return groups.prefix(2).joined(separator: ":") + "…" + groups.suffix(2).joined(separator: ":")
+        }
+        return String(address.prefix(7)) + "…" + String(address.suffix(6))
+    }
     private var exitIPRow: some View {
-        HStack(spacing: 7) {
-            Text(metrics.ipVersion).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            Text(metrics.ipChecking && metrics.ip == "—" ? "Проверка…" : metrics.ip)
-                .font(.system(size: 12, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.55)
-                .textSelection(.enabled)
-            if let flag = metrics.ipFlag { Text(flag).font(.system(size: 17)) }
-        }.padding(.horizontal, 12).frame(maxWidth: 340)
-        .accessibilityElement(children: .combine)
+        Button {
+            guard metrics.ip != "—" else { return }
+            fullExitAddress = metrics.ip
+            showFullExitAddress = true
+        } label: {
+            HStack(spacing: 7) {
+                Text(metrics.ipVersion).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(exitIPPreview)
+                    .font(.system(size: 12, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.75)
+                if let flag = metrics.ipFlag { Text(flag).font(.system(size: 17)) }
+            }.padding(.horizontal, 12).frame(maxWidth: 340).contentShape(Rectangle())
+        }
+        .buttonStyle(OrbitTapStyle())
+        .disabled(metrics.ip == "—")
+        .accessibilityLabel(metrics.ipVersion + " " + metrics.ip)
+        .accessibilityHint("Показать полный адрес и скопировать")
+        .alert("Внешний IP", isPresented: $showFullExitAddress) {
+            Button("Скопировать") { UIPasteboard.general.string = fullExitAddress }
+            Button("Закрыть", role: .cancel) {}
+        } message: { Text(fullExitAddress) }
     }
     private func toggleLocations(_ value: Bool) {
         withAnimation(appearance.motion ? .easeInOut(duration: 0.24) : nil) { expandedLocations = value }
