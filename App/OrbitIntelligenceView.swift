@@ -109,6 +109,12 @@ struct OrbitIntelligenceView: View {
     private func send(_ input: String) {
         let text = String(input.trimmingCharacters(in: .whitespacesAndNewlines).prefix(400))
         guard !text.isEmpty else { return }
+        let followup = text.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+        if !(lastIntent != nil && ["что делать", "давай"].contains(followup)), let smallTalk = OrbitSmallTalk.reply(text) {
+            messages.append(.init(user: true, text: smallTalk.label))
+            append(smallTalk.text)
+            return
+        }
         // Never put raw secrets or untrusted arbitrary text in stored chat history.
         let intent = OrbitAssistantIntent.classify(text, previous: lastIntent)
         let safeLabel: String
@@ -143,7 +149,7 @@ struct OrbitIntelligenceView: View {
             append("Выбранное ядро: " + choice + ". Активное ядро: " + (vpn.tunnelStatus?.activeEngine ?? "не подтверждено") + ". Xray поддерживает все имеющиеся режимы DNS; Ferrum — обычный DNS. sing-box и Mihomo пока требуют глобальный режим без собственных правил. Несовместимые настройки не отключаются автоматически.")
         case .routing:
             append(settings?.effectiveStrictProtection == true ? "Включена строгая защита; DIRECT запрещён." : settings?.effectiveSmartRouting == true ? "Умная маршрутизация включена: российские ресурсы по правилам DIRECT, остальные через VPN." : "Умная маршрутизация выключена. Проверьте собственные правила и DNS перед подключением.")
-        case .unknown: append("Я локальный помощник с ограниченными сетевыми командами. Могу подобрать сервер, проверить статус и безопасность, измерить скорость, предложить DNS открыть подписки, проверить ядро и маршрутизацию. Не отправляйте ключи и пароли.")
+        case .unknown: append("Я пока не понял этот вопрос. Можно просто поздороваться или спросить про серверы, DNS, безопасность, ядра, подписки или скорость. Не отправляй ключи и пароли.")
         }
     }
     private func setDNS() {

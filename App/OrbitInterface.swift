@@ -51,8 +51,8 @@ struct OrbitToggleStyle: ToggleStyle {
             HStack(spacing: 12) {
                 configuration.label
                 Spacer(minLength: 8)
-                Capsule().fill(configuration.isOn ? (settingsGlass ? Color(red: 0.81, green: 0.12, blue: 0.16) : Color.purple.opacity(0.34)) : Color.white.opacity(0.045))
-                    .overlay(Capsule().strokeBorder((settingsGlass ? Color.white : Color(red: 0.77, green: 0.66, blue: 0.93)).opacity(configuration.isOn ? 0.6 : 0.30), lineWidth: 0.8))
+                Capsule().fill(configuration.isOn ? (settingsGlass ? Color(red: 0.81, green: 0.12, blue: 0.16) : Color.purple.opacity(0.34)) : Color.white.opacity(0.018))
+                    .overlay(Capsule().strokeBorder((settingsGlass ? Color.white : Color(red: 0.77, green: 0.66, blue: 0.93)).opacity(configuration.isOn ? 0.6 : 0.30), lineWidth: 0.5))
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) { Circle().fill(configuration.isOn ? Color.white : .gray).frame(width: 17, height: 17).padding(4) }
                     .frame(width: 43, height: 25)
             }.frame(minHeight: 44).contentShape(Rectangle())
@@ -121,7 +121,7 @@ struct OrbitActionTile: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 19, weight: .light)).foregroundStyle(Color(red: 0.82, green: 0.74, blue: 0.96))
+                Image(systemName: symbol).font(.system(size: 19, weight: .light)).foregroundStyle(Color(red: 0.93, green: 0.23, blue: 0.28))
                 Text(title).font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                 Text(subtitle).font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).padding(12).orbitPanel().contentShape(Rectangle())

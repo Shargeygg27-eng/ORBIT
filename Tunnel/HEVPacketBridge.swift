@@ -20,8 +20,11 @@ final class HEVPacketBridge: PacketBridge {
     private var exited = false
     private var nativeStopTimedOut = false
     var safeToReplace: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return !nativeStopTimedOut && (!active && (exited || completion == nil))
+        lock.lock()
+        let instanceSafe = !nativeStopTimedOut && (!active && (exited || completion == nil))
+        lock.unlock()
+        Self.lifecycle.lock(); defer { Self.lifecycle.unlock() }
+        return instanceSafe && !Self.occupied && !Self.poisoned
     }
     private var output: ((Data) -> Bool)?
     private var completion: DispatchGroup?

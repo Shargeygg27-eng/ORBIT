@@ -18,6 +18,12 @@ import Foundation
         precondition(OrbitAssistantIntent.classify("vless://secret") == .unknown)
         precondition(OrbitAssistantIntent.classify("Какое ядро?") == .engine)
         precondition(OrbitAssistantIntent.classify("Маршрутизация") == .routing)
+        precondition(OrbitSmallTalk.phraseCount >= 200)
+        precondition(OrbitSmallTalk.reply("ПрИвЕт!")?.label == "Приветствие")
+        precondition(OrbitSmallTalk.reply("hello")?.label == "Greeting")
+        precondition(OrbitSmallTalk.reply("Спасибо!")?.label == "Благодарность")
+        precondition(OrbitSmallTalk.reply("привет vless://secret") == nil)
+        precondition(OrbitSmallTalk.reply("Какое ядро?") == nil)
         print("Assistant and subscription checks passed")
     }
 }

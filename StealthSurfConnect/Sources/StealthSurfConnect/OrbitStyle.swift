@@ -9,7 +9,7 @@ struct OrbitBackdrop: View {
   ZStack {
    Color.black
    if !oled {
-    RadialGradient(colors: [Color.white.opacity(0.065), .clear], center: .topTrailing, startRadius: 0, endRadius: 340)
+    RadialGradient(colors: [Color.white.opacity(0.032), .clear], center: .topTrailing, startRadius: 0, endRadius: 340)
    }
    if false && stars {
     Canvas { context,size in
@@ -22,10 +22,11 @@ struct OrbitBackdrop: View {
  }
 }
 struct OrbitGlass: ViewModifier {
+ @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
  func body(content: Content) -> some View {
   let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-  return content.background(.ultraThinMaterial, in: shape)
-   .overlay(shape.strokeBorder(Color.white.opacity(0.14),lineWidth:0.65).allowsHitTesting(false))
+  return content.background(Color.white.opacity(reduceTransparency ? 0.10 : 0.018), in: shape)
+   .overlay(shape.strokeBorder(Color.white.opacity(0.20),lineWidth:0.5).allowsHitTesting(false))
    .contentShape(shape)
  }
 }
@@ -58,7 +59,7 @@ struct OrbitConnectPage: ViewModifier {
       Button { dismiss() } label: { Image(systemName:"chevron.left").font(.system(size:21,weight:.medium)).foregroundStyle(Color(red:0.93,green:0.23,blue:0.28)).frame(width:44,height:44) }.buttonStyle(OrbitConnectTap()).accessibilityLabel("Назад")
       Spacer(minLength:0)
      }
-    }.padding(.horizontal,10).frame(minHeight:54).background(.ultraThinMaterial)
+    }.padding(.horizontal,10).frame(minHeight:54).background(Color.black.opacity(0.84))
    }
  }
 }
