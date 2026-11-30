@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import pathlib, plistlib, zipfile, sys, hashlib
+import pathlib, plistlib, zipfile, sys, hashlib, re
 p=pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(p) as z:
     assert z.testzip() is None
@@ -19,7 +19,14 @@ with zipfile.ZipFile(p) as z:
     assert a.get("NSFaceIDUsageDescription")
     assert a.get("CFBundleShortVersionString") == e.get("CFBundleShortVersionString") == "1.0.0"
     assert a.get("OrbitFerrumVersion") == "0.10.1"
-    assert a.get("CFBundleVersion") == e.get("CFBundleVersion") == "11"
+    project = (pathlib.Path(__file__).resolve().parent.parent / "project.yml").read_text()
+    versions = re.findall(r"^\s*CURRENT_PROJECT_VERSION:\s*['\"]?([0-9.]+)['\"]?\s*$", project, re.MULTILINE)
+    assert len(versions) == 1, "Expected exactly one project build version"
+    expected = versions[0]
+    assert a.get("CFBundleVersion") == e.get("CFBundleVersion") == expected, (
+        f"Expected build {expected}; app={a.get('CFBundleVersion')}, extension={e.get('CFBundleVersion')}"
+    )
+    print("Verified build:", expected)
     if len(sys.argv) > 2:
         assert a.get("OrbitSourceRevision") == sys.argv[2]
     print("Source revision:", a.get("OrbitSourceRevision"))

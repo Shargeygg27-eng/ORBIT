@@ -1,5 +1,5 @@
 name: ORBIT — Build 12
-# Build 12 retry: switch runner image after repeated acquisition failures; pin cached Xcode.
+# Build 12 retry: derive expected IPA build number from project.yml.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
