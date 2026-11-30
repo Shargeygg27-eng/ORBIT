@@ -1,6 +1,9 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import CoreText
+import ImageIO
+import UniformTypeIdentifiers
 
 // Recreate the approved #13 concept using the same offline NASA texture as ORBIT.
 // iOS supplies the rounded mask; the asset itself is square and opaque.
@@ -55,23 +58,28 @@ for y in 0..<size {
         pixels[i] = clamp(r); pixels[i+1] = clamp(g); pixels[i+2] = clamp(b)
     }
 }
-let data = Data(pixels)
-guard let provider = CGDataProvider(data: data as CFData),
+// Draw directly into a supported 32-bit CoreGraphics bitmap; no AppKit bitmap
+// allocation or graphics context is required on a headless CI runner.
+guard let provider = CGDataProvider(data: Data(pixels) as CFData),
       let globe = CGImage(width:size,height:size,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:size*4,
         space:space,bitmapInfo:CGBitmapInfo(rawValue:flags),provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent),
-      let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:size,pixelsHigh:size,bitsPerSample:8,
-        samplesPerPixel:3,hasAlpha:false,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0),
-      let graphics = NSGraphicsContext(bitmapImageRep: bitmap) else { fatalError("Icon allocation") }
-NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = graphics
-NSImage(cgImage:globe,size:NSSize(width:1024,height:1024)).draw(in:NSRect(x:0,y:0,width:1024,height:1024))
-let name = NSAttributedString(string:"ORBIT", attributes:[
-    .font:NSFont.systemFont(ofSize:105,weight:.light),
-    .foregroundColor:NSColor.white,
-    .kern:CGFloat(28)
-])
-let textSize = name.size()
-name.draw(at:NSPoint(x:(1024-textSize.width)/2,y:765))
-NSGraphicsContext.restoreGraphicsState()
-guard let png = bitmap.representation(using:NSBitmapImageRep.FileType.png,properties:[:]) else { fatalError("PNG encoding") }
-try png.write(to:output)
+      let context = CGContext(data:nil,width:size,height:size,bitsPerComponent:8,bytesPerRow:size*4,
+        space:space,bitmapInfo:CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue)
+else { fatalError("CoreGraphics icon buffer unavailable") }
+context.draw(globe,in:CGRect(x:0,y:0,width:size,height:size))
+context.textMatrix = .identity
+let font = CTFontCreateWithName("HelveticaNeue-Light" as CFString, 105, nil)
+let attributes: [NSAttributedString.Key: Any] = [
+    NSAttributedString.Key(kCTFontAttributeName as String): font,
+    NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray:1,alpha:1),
+    NSAttributedString.Key(kCTKernAttributeName as String): CGFloat(28)
+]
+let line = CTLineCreateWithAttributedString(NSAttributedString(string:"ORBIT",attributes:attributes))
+let width = CTLineGetTypographicBounds(line,nil,nil,nil)
+context.textPosition = CGPoint(x:(1024-width)/2,y:790)
+CTLineDraw(line,context)
+guard let image = context.makeImage(),
+      let destination = CGImageDestinationCreateWithURL(output as CFURL, UTType.png.identifier as CFString,1,nil)
+else { fatalError("PNG destination unavailable") }
+CGImageDestinationAddImage(destination,image,nil)
+guard CGImageDestinationFinalize(destination) else { fatalError("PNG encoding failed") }

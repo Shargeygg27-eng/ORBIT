@@ -1,5 +1,5 @@
 name: ORBIT — Build 12
-# Build 12 retry: fix AppKit bitmap initializer and save core caches before app compilation.
+# Build 12 retry: render icon with CoreGraphics and ImageIO; reuse saved frameworks.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
@@ -55,7 +55,12 @@ jobs:
           ref: ${{ github.sha }}
           path: orbit-source
       - name: Typecheck release icon generator before compiling cores
-        run: swiftc -typecheck orbit-source/CoreBuild/ReleaseIcon.swift
+        run: |
+          swiftc -typecheck orbit-source/CoreBuild/ReleaseIcon.swift
+          python3 -c 'from pathlib import Path; Path("/tmp/orbit-test.ppm").write_bytes(b"P6\n16 8\n255\n"+bytes([35,70,100])*128)'
+          sips -s format jpeg /tmp/orbit-test.ppm --out /tmp/orbit-test.jpg
+          swift orbit-source/CoreBuild/ReleaseIcon.swift /tmp/orbit-test.png /tmp/orbit-test.jpg
+          test -s /tmp/orbit-test.png
       - name: Add verified asset directory bridge
         run: cp orbit-source/CoreBuild/orbit_asset_dir.go.txt libXray/orbit_asset_dir.go
       - name: Prepare combined module
