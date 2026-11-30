@@ -1,5 +1,5 @@
 name: ORBIT — Build 12
-# Build 12 retry: declare macOS deployment target for native package tests.
+# Build 12 retry: switch runner image after repeated acquisition failures; pin cached Xcode.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   combined-and-build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     # Security milestone: strict routing and fail-closed settings checks.
     steps:
@@ -37,7 +37,8 @@ jobs:
       - name: Select Xcode
         id: xcode
         run: |
-          XCODE=$(ls -d /Applications/Xcode_26*.app | sort | tail -1)
+          XCODE=/Applications/Xcode_26.3.app
+          test -d "$XCODE"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
           echo "version=$(xcodebuild -version | tr '\n' '-')" >> "$GITHUB_OUTPUT"
