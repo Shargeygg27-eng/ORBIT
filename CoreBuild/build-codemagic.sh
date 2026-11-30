@@ -266,8 +266,8 @@ APP="build/Build/Products/Release-iphoneos/ORBIT.app"
 test -d "$APP"
 mkdir -p Payload
 ditto "$APP" "Payload/ORBIT.app"
-xcrun lipo -verify_arch arm64 Payload/ORBIT.app/ORBIT
-xcrun lipo -verify_arch arm64 Payload/ORBIT.app/PlugIns/OrbitTunnel.appex/OrbitTunnel
+xcrun lipo Payload/ORBIT.app/ORBIT -verify_arch arm64
+xcrun lipo Payload/ORBIT.app/PlugIns/OrbitTunnel.appex/OrbitTunnel -verify_arch arm64
 /usr/libexec/PlistBuddy -c "Delete :OrbitFerrumVersion" Payload/ORBIT.app/Info.plist 2>/dev/null || true
 /usr/libexec/PlistBuddy -c "Add :OrbitFerrumVersion string 0.10.1" Payload/ORBIT.app/Info.plist
 test "$(git -C ../orbit-source rev-parse HEAD)" = "$GITHUB_SHA"
