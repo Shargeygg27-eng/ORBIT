@@ -9,6 +9,8 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     var subscription: OrbitSubscriptionSource? = nil
     var favorite: Bool? = nil
     var customName: String? = nil
+    var mapCountry: String? = nil
+    var mapLocation: OrbitMapLocation? { mapCountry == "none" ? nil : OrbitMapLocation.find(mapCountry) ?? OrbitMapLocation.declared(name) }
     var name: String {
         if let customName, !customName.isEmpty { return customName }
         if let fragment = URLComponents(string: link)?.fragment, !fragment.isEmpty { return fragment }
@@ -51,7 +53,7 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         var next = servers
         if let index = next.firstIndex(where: { $0.stealthSurfConfigID == configID }) {
             let previous = next[index]
-            next[index] = OrbitServer(id: previous.id, link: link, stealthSurfConfigID: configID, probeSamples: previous.link == link ? previous.probeSamples : nil, favorite: previous.favorite, customName: previous.customName)
+            next[index] = OrbitServer(id: previous.id, link: link, stealthSurfConfigID: configID, probeSamples: previous.link == link ? previous.probeSamples : nil, favorite: previous.favorite, customName: previous.customName, mapCountry: previous.mapCountry)
         } else {
             next.append(OrbitServer(link: link, stealthSurfConfigID: configID))
         }
@@ -118,10 +120,11 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         try persist(next); servers = next
         if !next.contains(where: { $0.id == selected }) { selected = next.first?.id }
     }
-    func updateProfile(_ id: UUID, favorite: Bool? = nil, name: String? = nil) throws {
+    func updateProfile(_ id: UUID, favorite: Bool? = nil, name: String? = nil, country: String? = nil) throws {
         guard let i = servers.firstIndex(where: { $0.id == id }) else { return }
         var next = servers
         if let favorite { next[i].favorite = favorite }
+        if let country { next[i].mapCountry = country }
         if let name { next[i].customName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)) }
         try persist(next); servers = next
     }

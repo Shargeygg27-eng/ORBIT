@@ -7,6 +7,8 @@ public struct StealthSurfConsoleView: View {
  @State private var message = ""
  @State private var busy = false
  @State private var confirmLogout = false
+ @State private var balance: AccountBalance?
+ @State private var traffic: AccountTraffic?
  private let onConnection: ((ConnectionSnapshot) async throws -> Void)?
  public init(onConnection: ((ConnectionSnapshot) async throws -> Void)? = nil) { self.onConnection = onConnection }
  public var body: some View {
@@ -14,7 +16,25 @@ public struct StealthSurfConsoleView: View {
    OrbitBackdrop()
    ScrollView {
     VStack(alignment: .leading, spacing: 22) {
-     HStack { VStack(alignment: .leading, spacing: 6) { Text("ORBIT / CONNECT").font(.caption2.weight(.semibold)).tracking(3).foregroundStyle(.secondary); Text("StealthSurf").font(.system(size: 36, weight: .light)); Text("Управление конфигурациями").font(.subheadline).foregroundStyle(.secondary) }; Spacer(); Image(systemName: "network").font(.system(size: 30, weight: .ultraLight)) }
+     HStack { VStack(alignment: .leading, spacing: 6) { Text("ORBIT / CONNECT").font(.caption2.weight(.semibold)).tracking(3).foregroundStyle(.secondary); Text("StealthSurf").font(.system(size: 36, weight: .light)); Text(client == nil ? "Безопасное подключение API" : "Ваш персональный кабинет").font(.subheadline).foregroundStyle(.secondary) }; Spacer(); Image(systemName: "network").font(.system(size: 30, weight: .ultraLight)) }
+     if client != nil {
+      VStack(alignment: .leading, spacing: 10) {
+       Label("Баланс", systemImage: "wallet.bifold").font(.caption).foregroundStyle(.secondary)
+       Text(balance.map { $0.balance.formatted() + " ₽" } ?? "—").font(.system(size: 34, weight: .light)).monospacedDigit()
+       HStack { Text("StealthSurf").font(.caption2).tracking(3); Spacer(); Image(systemName: "checkmark.shield").foregroundStyle(.secondary) }
+      }.frame(maxWidth: .infinity, alignment: .leading).padding(20).orbitGlass()
+      HStack {
+       VStack(alignment: .leading, spacing: 6) {
+        Text("Трафик · 30 дней").font(.caption).foregroundStyle(.secondary)
+        Text(traffic.flatMap { Int64($0.total_bytes) }.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—").font(.title3.monospacedDigit())
+        if traffic?.complete == false { Text("Неполные данные").font(.caption2) }
+       }.frame(maxWidth: .infinity, alignment: .leading).padding(16).orbitGlass()
+       VStack(alignment: .leading, spacing: 6) {
+        Text("Конфигурации").font(.caption).foregroundStyle(.secondary)
+        Text("\(configs.count)").font(.title3.monospacedDigit())
+       }.frame(maxWidth: .infinity, alignment: .leading).padding(16).orbitGlass()
+      }
+     }
      VStack(alignment: .leading, spacing: 14) {
       Label(client == nil ? "Авторизация" : "Аккаунт", systemImage: "lock.shield").font(.headline)
       if client == nil { SecureField("API-ключ", text: $key).autocorrectionDisabled().textInputAutocapitalization(.never).padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14)) }
@@ -37,12 +57,12 @@ public struct StealthSurfConsoleView: View {
  }
  @MainActor private func load() async {
   guard !busy else { return }; busy = true; defer { busy = false }
-  do { if let existing = client { configs = try await existing.configs() } else { let c = try Client(key:key); let result = try await c.configs(); try KeyStore.save(key); client = c; configs = result; key = "" }; message = "Аккаунт подключён" }
+  do { if let existing = client { configs = try await existing.configs() } else { let c = try Client(key:key); let result = try await c.configs(); try KeyStore.save(key); client = c; configs = result; key = "" }; message = "Аккаунт подключён"; if let c = client { balance = try? await c.accountBalance(); let now = Int(Date().timeIntervalSince1970); traffic = try? await c.accountTraffic(from: now-30*86400, to: now) } }
   catch { message = "Не удалось загрузить конфигурации. Проверьте ключ и сеть." }
  }
  @MainActor private func logout() {
   guard !busy else { return }
-  do { try KeyStore.remove(); client = nil; configs = []; key = ""; message = "Аккаунт отключён" } catch { message = "Не удалось удалить ключ из Keychain." }
+  do { try KeyStore.remove(); client = nil; configs = []; balance = nil; traffic = nil; key = ""; message = "Аккаунт отключён" } catch { message = "Не удалось удалить ключ из Keychain." }
  }
 }
 #endif

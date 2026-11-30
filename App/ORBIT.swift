@@ -24,13 +24,19 @@ struct Dashboard: View {
     @State private var showIntelligence = false
     @State private var showSubscriptions = false
     @State private var serverSearch = ""
+    @State private var globeFocus: UUID?
+    @State private var mapEditing: OrbitServer?
+    @State private var mapCountry = "auto"
+    @AppStorage("orbit.studio.haptics") private var haptics = true
+    @AppStorage("orbit.studio.oled") private var oled = false
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(OrbitAppearance.themeKey) private var themeName = OrbitTheme.darkViolet.rawValue
     @AppStorage(OrbitAppearance.glowKey) private var glow = 0.65
     @AppStorage(OrbitAppearance.starsKey) private var stars = true
     @AppStorage(OrbitAppearance.motionKey) private var motion = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var appearance: OrbitAppearance {
-        .init(theme: OrbitTheme(rawValue: themeName) ?? .darkViolet, glow: glow, stars: stars, motion: motion && !reduceMotion)
+        .init(theme: OrbitTheme(rawValue: themeName) ?? .darkViolet, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled)
     }
     @State private var tab = 0
     @State private var showImport = false
@@ -43,25 +49,25 @@ struct Dashboard: View {
         GeometryReader { geo in
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
-            let globeHeight = max(80, min(geo.size.width * 0.98, geo.size.height - 285))
+            let globeHeight = max(110, min(geo.size.width * 0.85, geo.size.height - (compact ? 340 : 350)))
             ZStack {
                 OrbitSpaceBackground()
                 VStack(spacing: compact ? 7 : 12) {
-                    Text("ORBIT").font(.system(size: 26, weight: .light)).tracking(8).frame(maxWidth: .infinity)
+                    Text("ORBIT").font(.system(size: 17, weight: .light)).tracking(8).frame(maxWidth: .infinity)
                     if tab == 0 {
                         VStack(spacing: compact ? 7 : 10) {
-                                OrbitGlobe(connected: connected, motion: appearance.motion).frame(height: globeHeight)
+                                OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active, celestial: appearance.theme == .celestial, glow: appearance.intensity, markers: mapMarkers, selected: globeFocus, onSelect: { id in store.selected = id; globeFocus = id }).frame(height: globeHeight)
                                     .background {
                                         Circle().strokeBorder(appearance.theme.edge.opacity(0.34 * appearance.intensity), lineWidth: 12)
                                             .blur(radius: 24).padding(10)
                                     }
                                 HStack(spacing: 9) {
-                                    Circle().fill(connected ? .white : .gray).frame(width: 8, height: 8)
-                                    Text(connected ? "VPN подключён" : active ? "Подключение…" : "VPN не подключён").font(.system(size: 17, weight: .light)).fixedSize(horizontal: false, vertical: true)
+                                    Circle().fill(vpn.status == .reasserting ? Color.orange : connected ? appearance.theme.edge : Color.gray).frame(width: 8, height: 8)
+                                    Text(vpn.status == .reasserting ? "ВОССТАНОВЛЕНИЕ" : connected ? "ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ" : active ? "ПОДКЛЮЧЕНИЕ" : "НЕ ПОДКЛЮЧЁН").font(.system(size: 10, weight: .medium)).tracking(2).fixedSize(horizontal: false, vertical: true)
                                 }
                                 HStack(spacing: 14) {
                                     Button {
-                                        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                                        if haptics { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
                                         Task {
                                             if !active && autoSelect, let kind = adaptive.networkKind, let best = store.recommended(mode: .init(rawValue: adaptiveMode) ?? .stability, network: kind) {
                                                 store.selected = best.id
@@ -71,8 +77,8 @@ struct Dashboard: View {
                                         }
                                     } label: {
                                         Image(systemName: "power")
-                                            .font(.system(size: 29, weight: .light))
-                                            .frame(width: 76, height: 76)
+                                            .font(.system(size: 23, weight: .light))
+                                            .frame(width: 54, height: 54)
                                             .orbitGlass()
                                             .shadow(color: appearance.theme.edge.opacity(connected ? 0.45 * appearance.intensity : 0.06), radius: 15)
                                     }.accessibilityLabel(active ? "Отключить" : "Подключить").disabled(adaptive.busy && !active)
@@ -85,10 +91,19 @@ struct Dashboard: View {
                                             }
                                             Spacer(minLength: 0)
                                             Image(systemName: "chevron.right").font(.caption)
-                                        }.padding(.horizontal, 18).frame(height: 76).orbitGlass()
+                                        }.padding(.horizontal, 18).frame(height: 54).orbitGlass()
                                     }
                                 }
-                                Button { showIntelligence = true } label: { Label("ORBIT Intelligence", systemImage: "sparkles").font(.caption).padding(10).orbitGlass() }
+                                VStack(spacing: 0) {
+                                    quick("Маршрутизация", "arrow.triangle.branch", "Правила") { showNetworkSettings = true }
+                                    Divider().opacity(0.3)
+                                    quick("DNS", "globe", OrbitNetworkSettings.load().dns.title) { showNetworkSettings = true }
+                                    Divider().opacity(0.3)
+                                    quick("Автоподбор", "waveform.path.ecg", autoSelect ? "Включён" : "Выключен") { showAdaptive = true }
+                                    Divider().opacity(0.3)
+                                    quick("Intelligence", "sparkles", "Открыть") { showIntelligence = true }
+                                }.padding(.horizontal, 12).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                                if globeFocus != nil { Button("Продолжить вращение") { globeFocus = nil }.font(.caption2).foregroundStyle(.secondary) }
                                 if !vpn.errorMessage.isEmpty { Text(vpn.errorMessage == "Import a VLESS or VMess link first" ? "Добавьте подписку в разделе «Серверы»" : vpn.errorMessage).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
 
                             }.frame(maxHeight: .infinity, alignment: .top)
@@ -104,10 +119,11 @@ struct Dashboard: View {
                                 Button { showStealthSurf = true } label: { Label("StealthSurf", systemImage: "network").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 #endif
                                 ForEach(store.servers.filter { serverSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(serverSearch) }.sorted { ($0.favorite == true ? 0 : 1) < ($1.favorite == true ? 0 : 1) }) { server in
-                                    Button { store.selected = server.id; tab = 0 } label: {
+                                    Button { store.selected = server.id; globeFocus = server.mapLocation == nil ? nil : server.id; tab = 0 } label: {
                                         HStack { Image(systemName: "server.rack"); Text(server.name); Spacer(); if store.selected == server.id { Image(systemName: "checkmark.circle.fill") } }.padding().orbitGlass()
                                     }.contextMenu {
                                         Button(server.favorite == true ? "Убрать из избранного" : "В избранное") { try? store.updateProfile(server.id, favorite: server.favorite != true) }
+                                        Button("Локация на планете") { mapCountry = server.mapCountry ?? "auto"; mapEditing = server }
                                     }
                                 }
                             }
@@ -155,6 +171,22 @@ struct Dashboard: View {
             }
         }
         #endif
+        .sheet(item: $mapEditing) { server in
+            NavigationStack {
+                Form {
+                    Picker("Страна", selection: $mapCountry) {
+                        Text("Из флага в названии").tag("auto")
+                        Text("Не показывать").tag("none")
+                        ForEach(OrbitMapLocation.catalog) { Text($0.name).tag($0.id) }
+                    }
+                    Text("Точка обозначает заявленную страну, не точное положение сервера.").font(.caption)
+                    Button("Сохранить") {
+                        do { try store.updateProfile(server.id, country: mapCountry); mapEditing = nil }
+                        catch { store.message = "Не удалось сохранить локацию." }
+                    }
+                }.navigationTitle("Локация сервера")
+            }
+        }
         .sheet(isPresented: $showIntelligence) { OrbitIntelligenceView(store: store, vpn: vpn, metrics: metrics, adaptive: adaptive) }
         .sheet(isPresented: $showSubscriptions) { OrbitSubscriptionsView(store: store, vpn: vpn) }
         .sheet(isPresented: $showStudio) { OrbitStudioView() }
@@ -175,6 +207,26 @@ struct Dashboard: View {
                     }
                 }.scrollContentBackground(.hidden).background(Color.black).navigationTitle("Подписки").toolbar { Button("Готово") { showImport = false } }
             }
+        }
+    }
+    private var mapMarkers: [OrbitMapMarker] {
+        var seen = Set<String>()
+        // One representative per country, selected server has priority.
+        let ordered = store.servers.sorted { ($0.id == store.selected ? 0 : 1) < ($1.id == store.selected ? 0 : 1) }
+        return ordered.compactMap { server in
+            guard let location = server.mapLocation, seen.insert(location.id).inserted else { return nil }
+            return OrbitMapMarker(id: server.id, location: location)
+        }
+    }
+    private func quick(_ title: String, _ symbol: String, _ value: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 22).foregroundStyle(appearance.theme.edge)
+                Text(title).font(.system(size: 12, weight: .medium))
+                Spacer()
+                Text(value).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Image(systemName: "chevron.right").font(.system(size: 9))
+            }.frame(height: 36)
         }
     }
     func iconTile(_ icon: String) -> some View {

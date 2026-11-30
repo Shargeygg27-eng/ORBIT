@@ -20,6 +20,7 @@ struct OrbitAppearance {
     var glow: Double = 0.65
     var stars = true
     var motion = true
+    var oled = false
     var intensity: Double { glow.isFinite ? min(1, max(0, glow)) : 0.65 }
 }
 private struct OrbitAppearanceKey: EnvironmentKey {
@@ -38,8 +39,10 @@ struct OrbitSpaceBackground: View {
         GeometryReader { geo in
             ZStack {
                 Color.black
+                if !appearance.oled {
                 RadialGradient(colors: [appearance.theme.atmosphere.opacity(appearance.intensity * 0.6), .clear], center: .init(x: 0.82, y: 0.25), startRadius: 8, endRadius: geo.size.width * 0.95)
                 RadialGradient(colors: [appearance.theme.atmosphere.opacity(appearance.intensity * 0.34), .clear], center: .init(x: 0.03, y: 0.75), startRadius: 0, endRadius: geo.size.width)
+                }
                 if appearance.stars {
                     Canvas { context, size in
                         var seed: UInt64 = 82729
@@ -64,7 +67,14 @@ struct OrbitSpaceBackground: View {
 
 struct OrbitOpticalGlass: ViewModifier {
     @Environment(\.orbitAppearance) private var appearance
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(appearance.theme.atmosphere.opacity(appearance.theme == .celestial ? 0.26 : 0.10)).interactive(), in: Capsule())
+        } else {
+            fallback(content)
+        }
+    }
+    private func fallback(_ content: Content) -> some View {
         let celestial = appearance.theme == .celestial
         let edge = appearance.theme.edge
         return content
@@ -100,6 +110,8 @@ struct OrbitStudioView: View {
     @AppStorage(OrbitAppearance.glowKey) private var glow = 0.65
     @AppStorage(OrbitAppearance.starsKey) private var stars = true
     @AppStorage(OrbitAppearance.motionKey) private var motion = true
+    @AppStorage("orbit.studio.haptics") private var haptics = true
+    @AppStorage("orbit.studio.oled") private var oled = false
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
@@ -133,9 +145,12 @@ struct OrbitStudioView: View {
                     Text("Свечение: \(Int(min(1, max(0, glow.isFinite ? glow : 0.65)) * 100))%").font(.caption).foregroundStyle(.secondary)
                     Toggle("Звёздное поле", isOn: $stars)
                     Toggle("Вращение планеты", isOn: $motion)
+                    Toggle("Тактильный отклик", isOn: $haptics)
+                    Toggle("OLED Black", isOn: $oled)
+                    Text("Карты Земли: NASA Earth Observatory / Blue Marble / Black Marble.").font(.caption2).foregroundStyle(.secondary)
                     Text("Тема и эффекты меняют только внешний вид. VPN и профили не перезапускаются. Системное уменьшение движения имеет приоритет.").font(.caption).foregroundStyle(.secondary)
                     Button("Восстановить стандартный вид") {
-                        rawTheme = OrbitTheme.darkViolet.rawValue; glow = 0.65; stars = true; motion = true
+                        rawTheme = OrbitTheme.darkViolet.rawValue; glow = 0.65; stars = true; motion = true; haptics = true; oled = false
                     }.font(.subheadline)
                 }.padding(20)
             }
@@ -143,7 +158,7 @@ struct OrbitStudioView: View {
             .navigationTitle("ORBIT Studio")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
         }
-        .environment(\.orbitAppearance, OrbitAppearance(theme: OrbitTheme(rawValue: rawTheme) ?? .darkViolet, glow: glow, stars: stars, motion: motion))
+        .environment(\.orbitAppearance, OrbitAppearance(theme: OrbitTheme(rawValue: rawTheme) ?? .darkViolet, glow: glow, stars: stars, motion: motion, oled: oled))
         .preferredColorScheme(.dark)
     }
 }

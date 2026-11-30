@@ -2,7 +2,7 @@
 import SwiftUI
 struct OrbitBackdrop: View {
  var body: some View {
-  ZStack { Color.black; RadialGradient(colors: [.white.opacity(0.13), .clear], center: .topTrailing, startRadius: 0, endRadius: 340) }.ignoresSafeArea()
+  ZStack { Color.black; RadialGradient(colors: [Color(red: 0.28, green: 0.17, blue: 0.40).opacity(0.8), .clear], center: .topTrailing, startRadius: 0, endRadius: 340) }.ignoresSafeArea()
  }
 }
 struct OrbitGlass: ViewModifier {
