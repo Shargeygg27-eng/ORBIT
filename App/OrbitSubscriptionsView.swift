@@ -34,7 +34,7 @@ struct OrbitSubscriptionsView: View {
                         Button("Отмена") { preview = nil }
                         if !offline { Text("Для изменения списка отключите VPN.").font(.caption) }
                     }
-                }
+                }.orbitListRows()
                 Section("Мои подписки") {
                     ForEach(store.subscriptions) { source in
                         VStack(alignment: .leading, spacing: 8) {
@@ -49,12 +49,12 @@ struct OrbitSubscriptionsView: View {
                         }
                     }
                     if store.subscriptions.isEmpty { Text("Нет сохранённых подписок").foregroundStyle(.secondary) }
-                }
+                }.orbitListRows()
                 if store.busy { ProgressView() }
                 if !message.isEmpty { Text(message).font(.caption) }
-            }.navigationTitle("Подписки")
+            }.orbitList().orbitPage("Подписки")
                 .onAppear { if input.isEmpty && !initialURL.isEmpty { input = initialURL } }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+
                 .alert("Удалить подписку и её серверы?", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } })) {
                     Button("Отмена", role: .cancel) { remove = nil }
                     Button("Удалить", role: .destructive) {

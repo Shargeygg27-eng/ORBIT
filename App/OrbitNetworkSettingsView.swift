@@ -4,11 +4,12 @@ struct OrbitNetworkSettingsView: View {
     @State private var draft = OrbitNetworkSettings.load()
     @State private var message = ""
     @State private var confirmDirect = false
+    @State private var ruleEditMode: EditMode = .inactive
     private let catalog = OrbitGeoCatalog.load()
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section("DNS через VPN") {
                     Picker("Режим", selection: Binding(get: { draft.effectiveDNSMode }, set: { draft.dnsMode = $0; if $0 == .fake { draft.sniffing = true; draft.domainStrategy = .asIs } })) {
                         ForEach(OrbitNetworkSettings.DNSMode.allCases) { Text($0.title).tag($0) }
@@ -26,19 +27,20 @@ struct OrbitNetworkSettingsView: View {
                         }
                     }
                     Text(draft.effectiveDNSMode == .fake ? "Виртуальные IPv4/IPv6 с обратным преобразованием в домены; внутренние запросы используют DoH. Требует Sniffing и AsIs. Несовместимо с DIRECT и IP/GeoIP-правилами в этой версии. После переподключения старые записи DNS могут временно не работать." : draft.effectiveDNSMode == .doh ? "A/AAAA-запросы через HTTPS и прокси, без отката на обычный DNS. Для других типов записей возвращается пустой ответ. Требует испытания на устройстве." : "Обычный DNS через прокси.").font(.caption).foregroundStyle(.secondary)
-                }
+                }.orbitListRows()
                 Section("Туннель") {
                     Stepper("MTU: \(draft.mtu)", value: $draft.mtu, in: 1280...1500, step: 10)
                     Toggle("Восстановление соединения", isOn: Binding(get: { draft.effectiveRecovery }, set: { draft.automaticRecovery = $0 }))
                     Text("При смене интерфейса сети или отказе ядра — до трёх попыток восстановления. Это не Kill Switch.").font(.caption).foregroundStyle(.secondary)
                     Toggle("Sniffing (только маршрутизация)", isOn: $draft.sniffing)
                     Text("Для доменных правил включите Sniffing.").font(.caption).foregroundStyle(.secondary)
-                }
+                }.orbitListRows()
                 Section("Конфиденциальность") {
                     Toggle("Отключить логи Xray", isOn: Binding(get: { draft.effectiveQuietLogs }, set: { draft.quietLogs = $0 }))
                     Text("Логи доступа отключены всегда. При выключении этого параметра ядро может записывать предупреждения в системный журнал.").font(.caption).foregroundStyle(.secondary)
-                }
+                }.orbitListRows()
                 Section("Правила маршрутизации") {
+                    Button(ruleEditMode == .active ? "Завершить изменение порядка" : "Изменить порядок правил") { ruleEditMode = ruleEditMode == .active ? .inactive : .active }
                     Picker("Domain Strategy", selection: Binding(get: { draft.effectiveDomainStrategy }, set: { draft.domainStrategy = $0 })) {
                         ForEach(OrbitNetworkSettings.DomainStrategy.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -94,10 +96,11 @@ struct OrbitNetworkSettingsView: View {
                     }
                     Button("Сбросить настройки", role: .destructive) { draft = .init(); message = "Нажмите «Сохранить» для применения." }
                     if !message.isEmpty { Text(message).font(.caption) }
-                } footer: { Text("Настройки применяются при следующем подключении. Активный VPN не перезапускается автоматически.") }
+                } footer: { Text("Настройки применяются при следующем подключении. Активный VPN не перезапускается автоматически.") }.orbitListRows()
             }
-            .navigationTitle("Сеть и маршрутизация")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } }; ToolbarItem(placement: .primaryAction) { EditButton() } }
+            .environment(\.editMode, $ruleEditMode)
+            .orbitList().orbitPage("Сеть и маршрутизация")
+
             .alert("Разрешить прямой трафик?", isPresented: $confirmDirect) {
                 Button("Отмена", role: .cancel) {}
                 Button("Сохранить", role: .destructive) { save() }

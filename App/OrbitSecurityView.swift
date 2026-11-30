@@ -12,12 +12,15 @@ struct OrbitSecurityView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    VStack(spacing: 9) { Image(systemName: "shield.lefthalf.filled").font(.system(size: 38, weight: .ultraLight)).foregroundStyle(Color(red: 0.82, green: 0.74, blue: 0.96)); Text(vpn.label).font(.title3.weight(.light)); Text("Состояние защиты подтверждается отдельной проверкой").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.vertical, 12)
+                }.orbitListRows()
                 Section("Хранилище") {
                     LabeledContent("Профили AES-GCM", value: store.vaultAvailable ? "Доступно" : "Недоступно")
                     Text("Ключ AES-256 хранится в Keychain устройства. Профили не синхронизируются через iCloud.")
                         .font(.caption).foregroundStyle(.secondary)
                     if !store.vaultAvailable { Button("Повторить открытие") { store.reloadVault() } }
-                }
+                }.orbitListRows()
                 Section("Leak Protection / Kill Switch") {
                     Toggle("Строгая защита трафика", isOn: $protection)
                     Button("Сохранить для следующего подключения") {
@@ -27,7 +30,7 @@ struct OrbitSecurityView: View {
                     LabeledContent("Политика в профиле iOS", value: vpn.systemStrictConfigured.map { $0 ? "includeAllNetworks" : "Стандартная" } ?? "Не определена")
                     Text("В строгом режиме DIRECT запрещён. При отказе ядра ORBIT удерживает туннель и отбрасывает пакеты, пока расширение живо. После ручного отключения VPN защита прекращается. Системные исключения iOS и служебные подключения остаются.")
                         .font(.caption).foregroundStyle(.secondary)
-                }
+                }.orbitListRows()
                 Section("Активное соединение") {
                     LabeledContent("Статус iOS", value: vpn.label)
                     if (vpn.status == .connected || vpn.status == .reasserting), let info = vpn.tunnelStatus {
@@ -54,7 +57,7 @@ struct OrbitSecurityView: View {
                     }
                     Button("Обновить состояние") { vpn.refreshTunnelStatus() }
                         .disabled(vpn.checkingStatus || !(vpn.status == .connected || vpn.status == .reasserting))
-                }
+                }.orbitListRows()
                 Section("Проверка IPv4 и IPv6") {
                     LabeledContent("IPv4", value: audit.ipv4)
                     LabeledContent("IPv6", value: audit.ipv6)
@@ -63,17 +66,17 @@ struct OrbitSecurityView: View {
                         .disabled(audit.running || vpn.status != .connected)
                     Text("Запросы к ipify отправляются только по вашей команде. DNS leak-test и проверка при падении туннеля требуют отдельного стенда.").font(.caption)
                     if !audit.note.isEmpty { Text(audit.note).font(.caption) }
-                }
+                }.orbitListRows()
                 Section("Границы проверки") {
                     Text("Запуск ядра не доказывает доступность интернета или отсутствие утечек. DNS, IPv6 и поведение при отключении VPN требуют отдельных испытаний.")
                     Text("Watchdog проверяет состояние ядра и моста каждые 10 секунд. При отказе возможны ограниченные попытки восстановления, если включена эта настройка. В строгом режиме после исчерпания попыток трафик блокируется в живом расширении.")
-                }.font(.footnote)
-            }.navigationTitle("Security Center")
+                }.orbitListRows().font(.footnote)
+            }.orbitList().orbitPage("Security Center")
                 .alert("Включить строгую защиту?", isPresented: $confirmProtection) {
                     Button("Отмена", role: .cancel) {}
                     Button("Включить") { saveProtection() }
                 } message: { Text("Локальная сеть, AirDrop, уведомления и некоторые сервисы могут перестать работать. Если интернет пропадёт, отключите ORBIT вручную. Не является MDM Always-On VPN.") }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+
                 .onAppear { vpn.refreshTunnelStatus() }
         }.preferredColorScheme(.dark)
     }

@@ -28,7 +28,7 @@ struct OrbitAdaptiveView: View {
                         Button("Выбрать рекомендованный") { store.selected = best.id }
                             .disabled(!offline || adaptive.busy)
                     } else { Text("Нет свежих успешных проверок.").foregroundStyle(.secondary) }
-                }
+                }.orbitListRows()
                 Section("Проверка через Xray") {
                     Text("При отключённом ORBIT выполняет HTTPS-запрос к www.gstatic.com через каждый прокси. Серверы StealthSurf проверяются наравне с другими. Это не ICMP-пинг.").font(.caption)
                     if adaptive.busy {
@@ -40,7 +40,7 @@ struct OrbitAdaptiveView: View {
                             .disabled(!offline || !store.vaultAvailable || store.servers.isEmpty)
                     }
                     if !adaptive.message.isEmpty { Text(adaptive.message).font(.caption) }
-                }
+                }.orbitListRows()
                 Section("Серверы") {
                     ForEach(store.servers) { server in
                         VStack(alignment: .leading, spacing: 5) {
@@ -52,9 +52,9 @@ struct OrbitAdaptiveView: View {
                             } else { Text("Не проверялся").font(.caption) }
                         }
                     }
-                }
-            }.navigationTitle("ORBIT Adaptive")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+                }.orbitListRows()
+            }.orbitList().orbitPage("ORBIT Adaptive")
+
         }.preferredColorScheme(.dark)
     }
 }

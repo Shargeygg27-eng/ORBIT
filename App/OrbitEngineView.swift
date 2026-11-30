@@ -11,7 +11,7 @@ struct OrbitEngineView: View {
         NavigationStack {
             List {
                 Section("Активный движок") {
-                    LabeledContent("Ядро сборки", value: "Xray v26.11.9")
+                    HStack { Image(systemName: "cpu").font(.system(size: 29, weight: .light)); VStack(alignment: .leading, spacing: 5) { Text("Xray").font(.title.weight(.light)); Text("v26.11.9 · версия сборки").font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 12)
                     if [.connected, .reasserting].contains(vpn.status), let status = vpn.tunnelStatus {
                         LabeledContent("Версия активного ядра", value: status.version ?? "Не определена")
                         LabeledContent("Активный мост", value: status.bridge)
@@ -22,10 +22,10 @@ struct OrbitEngineView: View {
                     }
                     Button("Обновить состояние") { vpn.refreshTunnelStatus() }
                         .disabled(vpn.checkingStatus || ![.connected, .reasserting].contains(vpn.status))
-                }
+                }.orbitListRows()
                 Section("Сетевой мост") {
-                    Picker("Предпочтение", selection: $choice) {
-                        ForEach(OrbitNetworkSettings.Bridge.allCases) { Text($0.title).tag($0) }
+                    ForEach(OrbitNetworkSettings.Bridge.allCases) { item in
+                        Button { choice = item } label: { HStack { Image(systemName: "network"); VStack(alignment: .leading) { Text(item.title); Text(item == .hev ? "Экспериментальный" : "Стандартный").font(.caption).foregroundStyle(.secondary) }; Spacer(); Image(systemName: choice == item ? "checkmark.circle.fill" : "circle") }.frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(OrbitTapStyle())
                     }
                     Text("Outline остаётся стандартным мостом. HEV встроен экспериментально; проверка на физическом iPhone ещё не выполнена.").font(.caption)
                     Button("Сохранить для следующего подключения") {
@@ -36,16 +36,16 @@ struct OrbitEngineView: View {
                         Text("ORBIT Adaptive — выбор моста")
                         Text("Недоступен до проверки второго моста. Автоподбор серверов — отдельная функция и работает независимо.").font(.caption).foregroundStyle(.secondary)
                     }
-                }
+                }.orbitListRows()
                 Section("Совместимость") {
                     Text("Сетевой мост переносит пакеты между iOS Network Extension и Xray. Он не меняет серверы StealthSurf, протокол или правила маршрутизации.").font(.footnote)
-                }
-            }.navigationTitle("Сетевой движок")
+                }.orbitListRows()
+            }.orbitList().orbitPage("Сетевой движок")
                 .alert("Экспериментальный HEV", isPresented: $confirmation) {
                     Button("Отмена", role: .cancel) {}
                     Button("Сохранить") { save() }
                 } message: { Text("При проблемах отключите VPN, выберите Outline и подключитесь снова. Автоматический выбор моста ещё не включён.") }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+
                 .onAppear { vpn.refreshTunnelStatus() }
         }.preferredColorScheme(.dark)
     }

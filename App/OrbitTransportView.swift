@@ -10,7 +10,7 @@ struct OrbitTransportView: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section("Параметры профиля") {
                     Text("Протокол, транспорт, адрес, SNI и ключи REALITY сохраняются из профиля StealthSurf или подписки.")
                     Picker("TLS Fingerprint", selection: $draft.fingerprint) {
@@ -23,7 +23,7 @@ struct OrbitTransportView: View {
                     Toggle("XHTTP Padding", isOn: $draft.xhttpPadding)
                     Toggle("XHTTP XMUX", isOn: $draft.xhttpXmux)
                     Text("Переопределения применяются только к совместимым профилям. Fragmentation ограничена TLS поверх TCP. Mux не включается для Vision. XHTTP extra сохраняется без изменения.").font(.caption)
-                }
+                }.orbitListRows()
                 Section("Проверка и сохранение") {
                     Text(store.servers.first { $0.id == store.selected }?.name ?? "Выберите сервер")
                     Button("Проверить и сохранить") { validateAndSave() }
@@ -32,9 +32,9 @@ struct OrbitTransportView: View {
                     if busy { ProgressView() }
                     Text(message).font(.caption)
                     Text("Проверка Xray не устанавливает соединение и не гарантирует обход блокировок. Настройки применятся при следующем подключении.").font(.caption)
-                }
-            }.navigationTitle("ORBIT Transport")
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() } } }
+                }.orbitListRows()
+            }.orbitList().orbitPage("ORBIT Transport")
+
         }.preferredColorScheme(.dark)
     }
     private func validateAndSave() {
