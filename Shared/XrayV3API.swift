@@ -70,6 +70,8 @@ struct XrayV3API {
         return response.results
     }
 
+    static func setAssetDirectory(_ path: String) -> Bool { LibXrayOrbitSetAssetDirectory(path) }
+
     func version() throws -> String {
         try call("xrayVersion", Empty(), as: Version.self).version
     }

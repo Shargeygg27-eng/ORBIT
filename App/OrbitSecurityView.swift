@@ -17,6 +17,7 @@ struct OrbitSecurityView: View {
                 }.orbitListRows()
                 Section("Хранилище") {
                     LabeledContent("ORBIT SHIELD", value: "Проверка ресурсов при запуске VPN")
+                    LabeledContent("Ресурсы приложения", value: OrbitAppIntegrity.verify() ? "SHA-256 совпадает" : "Не подтверждены")
                     LabeledContent("Профили AES-GCM", value: store.vaultAvailable ? "Доступно" : "Недоступно")
                     Text("Ключ AES-256 хранится в Keychain устройства. Профили не синхронизируются через iCloud.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -41,7 +42,7 @@ struct OrbitSecurityView: View {
                         LabeledContent("Сетевой мост", value: info.bridge)
                         LabeledContent("Ядро запущено", value: info.engineRunning ? "Да" : "Нет")
                         LabeledContent("Мост подключён", value: info.bridgeConnected ? "Да" : "Нет")
-                        LabeledContent("Режим DNS", value: info.dnsMode == "fake" ? "FakeDNS + DoH" : info.dnsMode == "doh" ? "DoH" : "Обычный")
+                        LabeledContent("Режим DNS", value: info.dnsMode == "fake" ? "FakeDNS + DoH" : info.dnsMode == "split" ? "Раздельный DoH" : info.dnsMode == "doh" ? "DoH" : "Обычный")
                         LabeledContent("Логи ядра", value: info.quietLogs ? "Отключены" : "Предупреждения")
                         LabeledContent("Правила DIRECT", value: info.hasDirectRules ? "Есть" : "Нет")
                         LabeledContent("MTU", value: String(info.mtu))

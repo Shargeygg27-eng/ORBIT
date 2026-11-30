@@ -56,6 +56,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     completionHandler(TunnelFailure.invalidConfig); return
                 }
             }
+            OrbitGeoStore.shared.activate()
             self.failClosed = false
             self.generation += 1
             let session = self.generation
@@ -91,7 +92,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func startBridge(profile: String, network: OrbitNetworkSettings) throws {
-        let port = try engine.start(profile: profile, settings: network)
+        let port: Int
+        do { port = try engine.start(profile: profile, settings: network) }
+        catch {
+            try? engine.stop()
+            guard OrbitGeoStore.shared.rollback() else { throw error }
+            do { port = try engine.start(profile: profile, settings: network) }
+            catch {
+                try? engine.stop()
+                guard OrbitGeoStore.shared.rollback() else { throw error }
+                port = try engine.start(profile: profile, settings: network)
+            }
+        }
         let next = PacketBridgeFactory.make(network.effectiveBridge)
         bridge = next
         let flow = packetFlow
@@ -197,6 +209,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
         queue.async {
+            if messageData.starts(with: OrbitGeoCommand.prefix) {
+                guard self.activeNetwork != nil, !self.recovering, !self.failClosed else { completionHandler?(Data([0])); return }
+                do { try OrbitGeoStore.shared.receive(OrbitGeoCommand.decode(messageData)); completionHandler?(Data([1])) }
+                catch { completionHandler?(Data([0])) }
+                return
+            }
             guard messageData == OrbitTunnelStatus.request, let network = self.activeNetwork else {
                 completionHandler?(nil); return
             }
@@ -207,6 +225,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 mtu: network.mtu, sampledAt: Date(), startedAt: self.startedAt,
                 recovering: self.recovering, recoveryCount: self.recoveryCount, lastRecovery: self.lastRecovery,
                 activeProfileID: self.activeProfileID, failoverCount: self.failoverCount, remainingAlternatives: self.alternatives.count)
+            status.geodata = OrbitGeoStore.shared.activeLabel
+            status.geoUpdatePending = OrbitGeoStore.shared.pending
             status.activeEngine = self.engine.activeName
             status.smartRouting = network.effectiveSmartRouting
             status.strictProtection = network.effectiveStrictProtection

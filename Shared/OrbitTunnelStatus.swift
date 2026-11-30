@@ -18,6 +18,8 @@ struct OrbitTunnelStatus: Codable {
     let activeProfileID: UUID?
     let failoverCount: Int
     let remainingAlternatives: Int
+    var geodata: String? = nil
+    var geoUpdatePending: Bool? = nil
     var activeEngine: String? = nil
     var smartRouting: Bool? = nil
     var strictProtection: Bool? = nil

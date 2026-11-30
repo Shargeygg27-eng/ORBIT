@@ -1,13 +1,13 @@
-name: ORBIT Singularity 1.0.0 — Reference config UI
+name: ORBIT Singularity — Network and SHIELD
 # Singularity startup, local touch-driven globe and compact diagnostic panel.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
   push:
-    branches: [orbit-singularity-1.0]
+    branches: [orbit-singularity-network]
     paths: ['.github/workflows/combined-core.yml']
 concurrency:
-  group: orbit-singularity-1.0-build
+  group: orbit-singularity-network-build
   cancel-in-progress: true
 jobs:
   combined-and-build:
@@ -46,7 +46,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/OrbitCore.xcframework
-          key: orbitcore-ios-arm64-v26.11.9-outline-v1.15.2-go1.27.3-${{ steps.xcode.outputs.version }}-mixin1
+          key: orbitcore-ios-arm64-v26.11.9-outline-v1.15.2-go1.27.3-${{ steps.xcode.outputs.version }}-mixin2-assets
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: orbit-source
+      - name: Add verified asset directory bridge
+        run: cp orbit-source/CoreBuild/orbit_asset_dir.go.txt libXray/orbit_asset_dir.go
       - name: Prepare combined module
         if: steps.core-cache.outputs.cache-hit != 'true'
         run: |
@@ -228,6 +234,7 @@ jobs:
             cp "$RUNNER_TEMP/orbit-geo/"{geoip.dat,geosite.dat,orbit-geo-catalog.json} "$DEST/"
           done
           ditto "$RUNNER_TEMP/hev-ios-bundle/licenses" "Payload/ORBIT.app/HEV-Licenses"
+          python3 CoreBuild/resource_manifest.py Payload/ORBIT.app
           /usr/bin/zip -qry ORBIT-Singularity-1.0.0.ipa Payload
           python3 CoreBuild/verify_ipa.py ORBIT-Singularity-1.0.0.ipa
           shasum -a 256 ORBIT-Singularity-1.0.0.ipa > ORBIT-Singularity-1.0.0.ipa.sha256

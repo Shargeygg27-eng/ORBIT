@@ -1,0 +1,10 @@
+package libXray
+
+import "os"
+
+// OrbitSetAssetDirectory selects a verified directory before constructing a core.
+// No environment mutation while the managed core is running.
+func OrbitSetAssetDirectory(path string) bool {
+    if path == "" { return false }
+    return os.Setenv("xray.location.asset", path) == nil
+}

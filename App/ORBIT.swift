@@ -319,7 +319,7 @@ struct Dashboard: View {
         .fullScreenCover(isPresented: $showTransport) { OrbitTransportView(store: store, vpn: vpn) }
         .fullScreenCover(isPresented: $showAdaptive) { OrbitAdaptiveView(store: store, vpn: vpn, adaptive: adaptive) }
         .fullScreenCover(isPresented: $showSecurity) { OrbitSecurityView(store: store, vpn: vpn) }
-        .fullScreenCover(isPresented: $showNetworkSettings) { OrbitNetworkSettingsView() }
+        .fullScreenCover(isPresented: $showNetworkSettings) { OrbitNetworkSettingsView(vpn: vpn) }
         .fullScreenCover(isPresented: $showImport, onDismiss: { if !subscriptionPrefill.isEmpty { showSubscriptions = true } }) {
             NavigationStack {
                 List {

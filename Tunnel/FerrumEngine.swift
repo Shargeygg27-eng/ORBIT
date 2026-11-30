@@ -41,7 +41,7 @@ final class FerrumEngine: ProxyEngine {
         config["log"] = ["loglevel": settings.effectiveQuietLogs ? "none" : "warning"]
         let json = String(decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
         let probe: XrayStartupProbeOptions? = settings.ferrumStartupProbe == true ? .init(url: "https://www.gstatic.com/generate_204", timeoutMs: 5000, outboundTag: "orbit-proxy") : nil
-        let instance = try XrayCore(configJSON: json, geodataSearchDirectory: Bundle.main.resourceURL, geodataSearchPolicy: .exclusive, startupProbe: probe)
+        let instance = try XrayCore(configJSON: json, geodataSearchDirectory: OrbitGeoStore.shared.assetDirectory, geodataSearchPolicy: .exclusive, startupProbe: probe)
         do { try instance.start(); core = instance }
         catch { try? instance.stop(); throw TunnelFailure.bridgeStart }
         return port

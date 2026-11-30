@@ -88,6 +88,21 @@ import Foundation
         precondition(!strictRules.contains { ($0["outboundTag"] as? String) == "orbit-direct" })
         smart.strictProtection = false; smart.smartRouting = false
         precondition(!smart.effectiveSmartRouting)
+        var split = OrbitNetworkSettings()
+        split.dnsMode = .split
+        let splitConfig = try split.config(source, port: 1080)
+        let splitDNS = splitConfig["dns"] as! [String: Any]
+        precondition(splitDNS["disableFallbackIfMatch"] as? Bool == true)
+        let resolvers = splitDNS["servers"] as! [[String: Any]]
+        precondition(resolvers[0]["skipFallback"] as? Bool == true)
+        precondition(resolvers[0]["tag"] as? String == "orbit-resolver-ru")
+        let splitRoutes = (splitConfig["routing"] as! [String: Any])["rules"] as! [[String: Any]]
+        precondition(splitRoutes[0]["outboundTag"] as? String == "orbit-dns-direct")
+        precondition(splitRoutes[1]["outboundTag"] as? String == "orbit-proxy")
+        split.strictProtection = true
+        do { try split.validate(); fatalError("accepted split with strict") } catch {}
+        split.strictProtection = false; split.engineChoice = .ferrum
+        do { try split.validate(); fatalError("accepted split with Ferrum") } catch {}
         print("Orbit network settings checks passed")
     }
 }

@@ -22,9 +22,9 @@ struct OrbitNetworkSettings: Codable, Equatable {
         }
     }
     enum DNSMode: String, Codable, CaseIterable, Identifiable {
-        case plain, doh, fake
+        case plain, doh, fake, split
         var id: String { rawValue }
-        var title: String { switch self { case .plain: return "Обычный DNS через VPN"; case .doh: return "DNS over HTTPS через VPN"; case .fake: return "FakeDNS + DoH (экспериментально)" } }
+        var title: String { switch self { case .plain: return "Обычный DNS через VPN"; case .doh: return "DNS over HTTPS через VPN"; case .fake: return "FakeDNS + DoH (экспериментально)"; case .split: return "Раздельный DNS (экспериментально)" } }
     }
     enum DomainStrategy: String, Codable, CaseIterable, Identifiable {
         case asIs = "AsIs", ipIfNonMatch = "IPIfNonMatch", ipOnDemand = "IPOnDemand"
@@ -123,6 +123,9 @@ struct OrbitNetworkSettings: Codable, Equatable {
     func validate() throws {
         guard (1280...1500).contains(mtu), rules.count <= 100 else { throw Invalid.settings }
         _ = try tunnelDNSServers()
+        if effectiveDNSMode == .split {
+            guard effectiveSmartRouting, !effectiveStrictProtection, effectiveEngine != .ferrum else { throw Invalid.settings }
+        }
         if effectiveStrictProtection {
             guard !rules.contains(where: { $0.enabled && $0.target == .direct }) else { throw Invalid.settings }
         }
@@ -194,6 +197,9 @@ struct OrbitNetworkSettings: Codable, Equatable {
         // The resolver and all captured classic DNS traffic take precedence over user DIRECT rules.
         // Generated DoH requests must never be matched by user rules or recursively hijacked.
         if effectiveDNSMode != .plain {
+            if effectiveDNSMode == .split {
+                routeRules.append(["type": "field", "inboundTag": ["orbit-resolver-ru"], "outboundTag": "orbit-dns-direct"])
+            }
             routeRules.append(["type": "field", "inboundTag": ["orbit-resolver"], "outboundTag": "orbit-proxy"])
             routeRules.append(["type": "field", "inboundTag": ["orbit-socks-in"], "port": "53", "network": "tcp,udp", "outboundTag": "orbit-dns"])
         } else {
@@ -249,6 +255,14 @@ struct OrbitNetworkSettings: Codable, Equatable {
             ]]])
             let realResolver: [String: Any] = ["address": try dohEndpoint(), "tag": "orbit-resolver", "timeoutMs": 5000]
             var resolvers: [[String: Any]] = [realResolver]
+            if effectiveDNSMode == .split {
+                // A fixed DNS-only redirect avoids a system bootstrap lookup for this DoH hostname.
+                // Only this resolver's tagged requests can use this outbound.
+                out.append(["tag": "orbit-dns-direct", "protocol": "freedom", "settings": ["redirect": "77.88.8.8:443"]])
+                resolvers.insert(["address": "https://common.dot.dns.yandex.net/dns-query",
+                                  "tag": "orbit-resolver-ru", "domains": ["domain:ru","domain:xn--p1ai","domain:su","domain:vk.com","domain:yandex.com"],
+                                  "skipFallback": true, "finalQuery": true, "timeoutMs": 5000], at: 0)
+            }
             if effectiveDNSMode == .fake {
                 // Keep pool disjoint from the tunnel /24 and virtual DNS address.
                 resolvers.insert(["address": "fakedns"], at: 0)
@@ -258,7 +272,11 @@ struct OrbitNetworkSettings: Codable, Equatable {
                 ]
             }
             root["dns"] = ["tag": "orbit-resolver", "servers": resolvers,
-                "disableFallback": effectiveDNSMode != .fake, "queryStrategy": "UseIP", "useSystemHosts": false]
+                "disableFallback": effectiveDNSMode != .fake && effectiveDNSMode != .split, "queryStrategy": "UseIP", "useSystemHosts": false]
+            if effectiveDNSMode == .split, var dns = root["dns"] as? [String: Any] {
+                dns["disableFallbackIfMatch"] = true
+                root["dns"] = dns
+            }
         }
         root["outbounds"] = out
         return root

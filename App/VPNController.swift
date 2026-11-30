@@ -8,6 +8,8 @@ import Combine
     @Published private(set) var tunnelStatus: OrbitTunnelStatus?
     @Published private(set) var checkingStatus = false
     @Published private(set) var systemStrictConfigured: Bool?
+    @Published private(set) var geoUpdating = false
+    @Published private(set) var geoMessage = ""
     private var statusRequest = UUID()
     private var toggling = false
     private var manager: NETunnelProviderManager?
@@ -32,7 +34,10 @@ import Combine
         systemStrictConfigured = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks
         if let observer = observer { NotificationCenter.default.removeObserver(observer) }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: manager?.connection, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.status = self?.manager?.connection.status ?? .invalid }
+            Task { @MainActor in
+                self?.status = self?.manager?.connection.status ?? .invalid
+                self?.checkGeoSchedule()
+            }
         }
     }
     func toggle(link: String, plan: OrbitFailoverPlan? = nil, profileID: UUID? = nil) async {
@@ -73,7 +78,40 @@ import Combine
             if let plan { options[OrbitFailoverPlan.optionKey] = try JSONEncoder().encode(plan.validated(primary: link)) as NSData }
             try session.startTunnel(options: options)
             status = session.status
-        } catch { errorMessage = error.localizedDescription }
+        } catch { errorMessage = "Не удалось выполнить операцию VPN (код \((error as NSError).code))" }
+    }
+    func checkGeoSchedule() {
+        guard status == .connected, !geoUpdating, UserDefaults.standard.bool(forKey: "orbit.geo.auto") else { return }
+        let last = UserDefaults.standard.double(forKey: "orbit.geo.last")
+        guard Date().timeIntervalSince1970 - last >= 86400 else { return }
+        Task { await updateGeodata() }
+    }
+    func updateGeodata() async {
+        guard status == .connected, !geoUpdating else { return }
+        geoUpdating = true; defer { geoUpdating = false }
+        geoMessage = "Загрузка и проверка GeoIP / GeoSite…"
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "orbit.geo.last")
+        do {
+            try await OrbitGeoUpdater.perform { command in try await self.sendGeo(command) }
+            geoMessage = "Базы проверены. Переподключите VPN для применения."
+            refreshTunnelStatus()
+        } catch { geoMessage = "Обновление не применено. Рабочие базы сохранены." }
+    }
+    func resetGeodata() async {
+        guard status == .connected, !geoUpdating else { return }
+        do { try await sendGeo(.init(kind: .reset, id: UUID())); geoMessage = "Встроенные базы будут использованы при переподключении."; refreshTunnelStatus() }
+        catch { geoMessage = "Не удалось сбросить базы." }
+    }
+    private func sendGeo(_ command: OrbitGeoCommand) async throws {
+        guard status == .connected, let session = manager?.connection as? NETunnelProviderSession else { throw OrbitGeoError.disconnected }
+        let bytes = try command.encoded()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let once = OrbitGeoReply(continuation)
+            do { try session.sendProviderMessage(bytes) { data in
+                once.finish(data == Data([1]) ? .success(()) : .failure(OrbitGeoError.refused))
+            } } catch { once.finish(.failure(error)) }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 15) { once.finish(.failure(OrbitGeoError.refused)) }
+        }
     }
     func refreshTunnelStatus() {
         let requestID = UUID()
@@ -101,5 +139,15 @@ import Combine
     }
     var label: String {
         switch status { case .connected: return "CONNECTED"; case .connecting, .reasserting: return "CONNECTING"; case .disconnecting: return "DISCONNECTING"; default: return "OFFLINE" }
+    }
+}
+
+private final class OrbitGeoReply: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+    init(_ value: CheckedContinuation<Void, Error>) { continuation = value }
+    func finish(_ result: Result<Void, Error>) {
+        lock.lock(); let value = continuation; continuation = nil; lock.unlock()
+        value?.resume(with: result)
     }
 }
