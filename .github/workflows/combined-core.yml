@@ -1,5 +1,5 @@
 name: ORBIT — Build 12
-# Build 12 candidate: approved icon direction, API synchronization and diagnostic reporting.
+# Build 12 retry: fix AppKit bitmap initializer and save core caches before app compilation.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
@@ -43,7 +43,7 @@ jobs:
           echo "version=$(xcodebuild -version | tr '\n' '-')" >> "$GITHUB_OUTPUT"
       - name: Cache compiled OrbitCore
         id: core-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ runner.temp }}/OrbitCore.xcframework
@@ -54,6 +54,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: orbit-source
+      - name: Typecheck release icon generator before compiling cores
+        run: swiftc -typecheck orbit-source/CoreBuild/ReleaseIcon.swift
       - name: Add verified asset directory bridge
         run: cp orbit-source/CoreBuild/orbit_asset_dir.go.txt libXray/orbit_asset_dir.go
       - name: Prepare combined module
@@ -85,6 +87,15 @@ jobs:
         if: steps.core-cache.outputs.cache-hit != 'true'
         run: |
           bash orbit-source/CoreBuild/capture-core-source.sh
+      - name: Save compiled OrbitCore immediately
+        if: steps.core-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/OrbitCore.xcframework
+            ${{ runner.temp }}/OrbitCore-source.tar.gz
+            ${{ runner.temp }}/OrbitCore-notices
+          key: ${{ steps.core-cache.outputs.cache-primary-key }}
       - name: Inspect exported interfaces
         run: |
           set -e
@@ -105,7 +116,7 @@ jobs:
           ditto "$RUNNER_TEMP/OrbitCore.xcframework" orbit-app/Frameworks/OrbitCore.xcframework
       - name: Cache compiled HEV
         id: hev-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/hev-ios-bundle
           key: hev-ios-arm64-2.20.0-${{ steps.xcode.outputs.version }}-v1
@@ -133,6 +144,12 @@ jobs:
               cp "$notice" "$ROOT/licenses/$dep-$(basename "$notice").txt"
             done
           done
+      - name: Save compiled HEV immediately
+        if: steps.hev-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/hev-ios-bundle
+          key: ${{ steps.hev-cache.outputs.cache-primary-key }}
       - name: Install HEV framework
         run: |
           ditto "$RUNNER_TEMP/hev-ios-bundle/HevSocks5Tunnel.xcframework" orbit-app/Frameworks/HevSocks5Tunnel.xcframework

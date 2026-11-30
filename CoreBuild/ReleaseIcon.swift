@@ -60,7 +60,7 @@ guard let provider = CGDataProvider(data: data as CFData),
       let globe = CGImage(width:size,height:size,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:size*4,
         space:space,bitmapInfo:CGBitmapInfo(rawValue:flags),provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent),
       let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:size,pixelsHigh:size,bitsPerSample:8,
-        samplesPerPixel:3,hasAlpha:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0),
+        samplesPerPixel:3,hasAlpha:false,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0),
       let graphics = NSGraphicsContext(bitmapImageRep: bitmap) else { fatalError("Icon allocation") }
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = graphics
@@ -73,5 +73,5 @@ let name = NSAttributedString(string:"ORBIT", attributes:[
 let textSize = name.size()
 name.draw(at:NSPoint(x:(1024-textSize.width)/2,y:765))
 NSGraphicsContext.restoreGraphicsState()
-guard let png = bitmap.representation(using:.png,properties:[:]) else { fatalError("PNG encoding") }
+guard let png = bitmap.representation(using:NSBitmapImageRep.FileType.png,properties:[:]) else { fatalError("PNG encoding") }
 try png.write(to:output)
