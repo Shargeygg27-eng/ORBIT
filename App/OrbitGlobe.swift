@@ -53,22 +53,116 @@ struct OrbitGlobe: UIViewRepresentable {
     var glow = 0.65
     var markers: [OrbitMapMarker] = []
     var selected: UUID? = nil
+    var interactive = true
+    var onInteract: () -> Void = {}
     var onSelect: (UUID) -> Void = { _ in }
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         let globe = SCNNode(), cloud = SCNNode(), points = SCNNode(), rim = SCNNode()
         let surface = SCNMaterial(), cloudMaterial = SCNMaterial(), rimMaterial = SCNMaterial()
         var markerSnapshot: [OrbitMapMarker] = []
         var selection: UUID?
         var rotation = false
+        var autoMotion = false
+        var interactive = true
+        var panActive = false
+        var pinchActive = false
+        var suspended = false
+        var resumeWork: DispatchWorkItem?
+        var onInteract: () -> Void = {}
         var onSelect: (UUID) -> Void = { _ in }
         weak var view: SCNView?
         @objc func tap(_ gesture: UITapGestureRecognizer) {
-            guard let view else { return }
+            guard interactive, let view else { return }
             // Only choose frontmost visible red marker, not a marker behind the planet.
             guard let hit = view.hitTest(gesture.location(in: view), options: nil).first,
                   let name = hit.node.name, let id = UUID(uuidString: name) else { return }
             onSelect(id)
         }
+        func setSpin(_ enabled: Bool) {
+            if rotation != enabled {
+                let a = globe.presentation.eulerAngles, b = cloud.presentation.eulerAngles
+                globe.removeAction(forKey: "spin"); cloud.removeAction(forKey: "spin")
+                if rotation { globe.eulerAngles = a; cloud.eulerAngles = b }
+                if enabled {
+                    globe.runAction(.repeatForever(.rotateBy(x: 0,y: .pi*2,z: 0,duration: 110)), forKey: "spin")
+                    cloud.runAction(.repeatForever(.rotateBy(x: 0,y: .pi*2,z: 0,duration: 96)), forKey: "spin")
+                }
+                rotation = enabled
+            }
+            view?.isPlaying = enabled || suspended
+            view?.setNeedsDisplay()
+        }
+        func interrupt() {
+            resumeWork?.cancel(); resumeWork = nil
+            let a = globe.presentation.eulerAngles, b = cloud.presentation.eulerAngles
+            setSpin(false)
+            globe.removeAction(forKey: "inertia"); cloud.removeAction(forKey: "inertia")
+            globe.eulerAngles = a; cloud.eulerAngles = b
+            suspended = true
+            view?.isPlaying = true
+            onInteract()
+        }
+        func resumeLater() {
+            guard !panActive, !pinchActive else { return }
+            resumeWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, !self.panActive, !self.pinchActive else { return }
+                self.suspended = false
+                self.setSpin(self.autoMotion)
+            }
+            resumeWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.2, execute: work)
+        }
+        @objc func pan(_ gesture: UIPanGestureRecognizer) {
+            guard interactive, let view else { return }
+            switch gesture.state {
+            case .began:
+                panActive = true; interrupt(); gesture.setTranslation(.zero, in: view)
+            case .changed:
+                let delta = gesture.translation(in: view)
+                gesture.setTranslation(.zero, in: view)
+                let factor = Float.pi / Float(max(160, min(view.bounds.width, view.bounds.height)))
+                globe.eulerAngles.x += Float(delta.y) * factor
+                globe.eulerAngles.y += Float(delta.x) * factor
+                cloud.eulerAngles = globe.eulerAngles
+                view.setNeedsDisplay()
+            case .ended, .cancelled, .failed:
+                panActive = false
+                if gesture.state == .ended && autoMotion && !pinchActive {
+                    let velocity = gesture.velocity(in: view)
+                    let factor = CGFloat.pi / max(160, min(view.bounds.width, view.bounds.height))
+                    let dx = max(-0.9, min(0.9, velocity.y * factor * 0.12))
+                    let dy = max(-0.9, min(0.9, velocity.x * factor * 0.12))
+                    let action = SCNAction.rotateBy(x: dx, y: dy, z: 0, duration: 0.55)
+                    action.timingMode = .easeOut
+                    globe.runAction(action, forKey: "inertia")
+                    let cloudAction = SCNAction.rotateBy(x: dx, y: dy, z: 0, duration: 0.55)
+                    cloudAction.timingMode = .easeOut
+                    cloud.runAction(cloudAction, forKey: "inertia")
+                }
+                resumeLater()
+            default: break
+            }
+        }
+        @objc func pinch(_ gesture: UIPinchGestureRecognizer) {
+            guard interactive, let camera = view?.pointOfView?.camera else { return }
+            switch gesture.state {
+            case .began:
+                pinchActive = true; interrupt(); gesture.scale = 1
+            case .changed:
+                camera.orthographicScale = min(1.95, max(1.05, camera.orthographicScale / Double(max(0.01, gesture.scale))))
+                gesture.scale = 1
+                view?.setNeedsDisplay()
+            case .ended, .cancelled, .failed:
+                pinchActive = false; resumeLater()
+            default: break
+            }
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            (gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UIPinchGestureRecognizer) ||
+            (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer)
+        }
+
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     private func image(_ name: String, ext: String = "jpg") -> UIImage? {
@@ -143,11 +237,17 @@ struct OrbitGlobe: UIViewRepresentable {
         c.rim.eulerAngles.x = .pi/2; scene.rootNode.addChildNode(c.rim)
         c.globe.eulerAngles.y = -0.2; c.cloud.eulerAngles.y = -0.2
         let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tap(_:)))
-        view.addGestureRecognizer(tap)
+        let pan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.pan(_:)))
+        pan.maximumNumberOfTouches = 1; pan.delegate = c
+        let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinch(_:)))
+        pinch.delegate = c
+        tap.require(toFail: pan); tap.require(toFail: pinch)
+        view.addGestureRecognizer(pan); view.addGestureRecognizer(pinch); view.addGestureRecognizer(tap)
         return view
     }
     func updateUIView(_ view: SCNView, context: Context) {
-        let c = context.coordinator; c.onSelect = onSelect
+        let c = context.coordinator; c.onSelect = onSelect; c.onInteract = onInteract; c.interactive = interactive
+        view.isUserInteractionEnabled = interactive
         let strength = max(0,min(1,glow))
         c.surface.diffuse.intensity = celestial ? (connected ? 0.85 : 0.56) : (connected ? 0.65 : 0.43)
         c.surface.emission.intensity = celestial ? (connected ? 0.85 : 0.60) : 0.35
@@ -165,8 +265,9 @@ struct OrbitGlobe: UIViewRepresentable {
                 c.points.addChildNode(dot)
             }
             if c.selection != selected, let target = markers.first(where: { $0.id == selected }) {
-                c.globe.removeAction(forKey: "spin"); c.cloud.removeAction(forKey: "spin")
-                c.rotation = false
+                c.resumeWork?.cancel(); c.resumeWork = nil; c.suspended = false
+                c.setSpin(false)
+                c.globe.removeAction(forKey: "inertia"); c.cloud.removeAction(forKey: "inertia")
                 SCNTransaction.begin(); SCNTransaction.animationDuration = motion ? 0.85 : 0
                 c.globe.eulerAngles.y = -Float(target.location.longitude * .pi/180)
                 c.globe.eulerAngles.x = Float(target.location.latitude * .pi/180)
@@ -175,20 +276,13 @@ struct OrbitGlobe: UIViewRepresentable {
             }
             c.markerSnapshot = markers; c.selection = selected
         }
-        let animate = motion && !ProcessInfo.processInfo.isLowPowerModeEnabled && selected == nil
-        if animate != c.rotation {
-            c.globe.removeAction(forKey: "spin"); c.cloud.removeAction(forKey: "spin")
-            if animate {
-                c.globe.runAction(.repeatForever(.rotateBy(x: 0,y: .pi*2,z: 0,duration: 110)), forKey: "spin")
-                c.cloud.runAction(.repeatForever(.rotateBy(x: 0,y: .pi*2,z: 0,duration: 96)), forKey: "spin")
-            }
-            c.rotation = animate
-        }
-        view.preferredFramesPerSecond = celestial ? 30 : 24
-        view.isPlaying = animate
+        c.autoMotion = motion && !ProcessInfo.processInfo.isLowPowerModeEnabled && selected == nil
+        c.setSpin(c.autoMotion && !c.suspended)
+        view.preferredFramesPerSecond = c.suspended ? 60 : (celestial ? 30 : 24)
         view.setNeedsDisplay()
     }
     static func dismantleUIView(_ view: SCNView, coordinator: Coordinator) {
+        coordinator.resumeWork?.cancel(); coordinator.resumeWork = nil
         view.isPlaying = false; view.scene = nil
     }
 }

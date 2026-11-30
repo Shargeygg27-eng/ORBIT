@@ -45,6 +45,14 @@ struct Dashboard: View {
     private var appearance: OrbitAppearance {
         .init(theme: OrbitTheme(rawValue: themeName) ?? .darkViolet, glow: glow, stars: stars, motion: motion && !reduceMotion, oled: oled)
     }
+    @AppStorage("orbit.studio.intro") private var introEnabled = true
+    @State private var introFinished = false
+    @State private var introSettling = false
+    @State private var introRevealed = false
+    private var introPresented: Bool {
+        introEnabled && !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled && !introFinished && tab == 0
+    }
+    private var introHolding: Bool { introPresented && !introSettling }
     @State private var tab = 0
     @State private var showImport = false
     @State private var showStealthSurf = false
@@ -57,17 +65,29 @@ struct Dashboard: View {
             let compact = geo.size.height < 680
             let inset: CGFloat = geo.size.width < 375 ? 12 : 18
             let globeHeight = max(110, min(geo.size.width * 0.85, geo.size.height - (compact ? 340 : 350)))
+            let introCenter = geo.size.height * 0.39
+            let globeHomeCenter = (compact ? CGFloat(3 + 7) : CGFloat(6 + 12)) + 21 + globeHeight / 2
+            let introShift = introCenter - globeHomeCenter
             ZStack {
                 OrbitSpaceBackground()
+                if introPresented {
+                    OrbitBinaryRain(centerY: introCenter, planetRadius: globeHeight * 0.40)
+                        .opacity(introHolding ? 1 : 0).allowsHitTesting(false)
+                }
                 VStack(spacing: compact ? 7 : 12) {
-                    Text("ORBIT").font(.system(size: 17, weight: .light)).tracking(8).frame(maxWidth: .infinity)
+                    Text("ORBIT").font(.system(size: 17, weight: .light)).tracking(8).frame(maxWidth: .infinity).opacity(introHolding ? 0 : 1)
                     if tab == 0 {
                         VStack(spacing: compact ? 7 : 10) {
-                                OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active, celestial: appearance.theme == .celestial, glow: appearance.intensity, markers: mapMarkers, selected: globeFocus, onSelect: { id in store.selected = id; globeFocus = id }).frame(height: globeHeight)
+                                OrbitGlobe(connected: connected, motion: appearance.motion && scenePhase == .active, celestial: appearance.theme == .celestial, glow: appearance.intensity, markers: introHolding ? [] : mapMarkers, selected: globeFocus, interactive: !introPresented, onInteract: { globeFocus = nil }, onSelect: { id in store.selected = id; globeFocus = id }).frame(height: globeHeight)
                                     .background {
                                         Circle().strokeBorder(appearance.theme.edge.opacity(0.34 * appearance.intensity), lineWidth: 12)
                                             .blur(radius: 24).padding(10)
                                     }
+                                    .scaleEffect(introHolding ? 1.04 : 1)
+                                    .offset(y: introHolding ? introShift : 0)
+                                    .opacity(introHolding && !introRevealed ? 0 : 1)
+                                    .zIndex(introPresented ? 2 : 0)
+                                Group {
                                 HStack(spacing: 9) {
                                     Circle().fill(vpn.status == .reasserting ? Color.orange : connected ? appearance.theme.edge : Color.gray).frame(width: 8, height: 8)
                                     Text(vpn.status == .reasserting ? "ВОССТАНОВЛЕНИЕ" : connected ? "VPN ПОДКЛЮЧЁН" : active ? "ПОДКЛЮЧЕНИЕ" : "НЕ ПОДКЛЮЧЁН").font(.system(size: 10, weight: .medium)).tracking(2).fixedSize(horizontal: false, vertical: true)
@@ -113,7 +133,7 @@ struct Dashboard: View {
                                 }.padding(.horizontal, 12).orbitPanel(18)
                                 if globeFocus != nil { Button("Продолжить вращение") { globeFocus = nil }.font(.caption2).foregroundStyle(.secondary) }
                                 if !vpn.errorMessage.isEmpty { Text(vpn.errorMessage == "Import a VLESS or VMess link first" ? "Добавьте подписку в разделе «Серверы»" : vpn.errorMessage).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
-
+                                }.opacity(introHolding ? 0 : 1).allowsHitTesting(!introPresented)
                             }.frame(maxHeight: .infinity, alignment: .top)
                     } else if tab == 1 {
                         ScrollView {
@@ -182,10 +202,26 @@ struct Dashboard: View {
                                     Divider().opacity(0.23)
                                     quick("История соединений", "clock.arrow.circlepath", "") { showHistory = true }
                                 }.padding(.horizontal, 12).orbitPanel()
-                                Text("Диагностика").font(.headline)
-                                HStack { metric("IP", metrics.ip, "location"); metric("HTTP", metrics.latency, "arrow.left.arrow.right"); metric("Скорость", metrics.speed, "speedometer") }
-                                Button { Task { await metrics.measure(whileConnected: { vpn.status == .connected }) } } label: { Text("Проверить соединение").padding(12).orbitGlass() }.disabled(metrics.busy || !connected)
-                                HStack { metric("HTTP-разброс", metrics.httpVariation, "waveform"); metric("HTTP-успех", metrics.httpSuccess, "checkmark.circle") }
+                                sectionTitle("ДИАГНОСТИКА")
+                                VStack(spacing: 0) {
+                                    diagnosticRow("IP", metrics.ip, "location")
+                                    Divider().opacity(0.18)
+                                    diagnosticRow("HTTP-задержка", metrics.latency, "waveform")
+                                    Divider().opacity(0.18)
+                                    diagnosticRow("Скорость", metrics.speed, "speedometer")
+                                    Divider().opacity(0.18)
+                                    diagnosticRow("HTTP-разброс", metrics.httpVariation, "arrow.left.arrow.right")
+                                    Divider().opacity(0.18)
+                                    diagnosticRow("HTTP-успех", metrics.httpSuccess, "checkmark.circle")
+                                    Divider().opacity(0.18)
+                                    Button {
+                                        Task { await metrics.measure(whileConnected: { vpn.status == .connected }) }
+                                    } label: {
+                                        HStack { Image(systemName: "arrow.clockwise").frame(width: 22); Text(metrics.busy ? "Проверка…" : "Проверить соединение"); Spacer(); if metrics.busy { ProgressView() } else { Image(systemName: "chevron.right").font(.caption2) } }
+                                            .font(.system(size: 12, weight: .medium)).foregroundStyle(appearance.theme.edge)
+                                            .frame(minHeight: 44).contentShape(Rectangle())
+                                    }.disabled(metrics.busy || !connected)
+                                }.padding(.horizontal, 12).orbitPanel(18)
                                 if let date = metrics.measuredAt { Text("Измерено: " + date.formatted(date: .omitted, time: .standard)).font(.caption2) }
                                 Text("HTTP-проверки не являются ICMP-пингом или измерением потери пакетов.").font(.caption2).foregroundStyle(.secondary)
                                 Text(metrics.message).font(.caption)
@@ -197,12 +233,26 @@ struct Dashboard: View {
                         nav(0, "house", "Главная")
                         nav(1, "server.rack", "Серверы")
                         nav(2, "gearshape", "Настройки")
-                    }.padding(5).orbitGlass()
+                    }.padding(5).orbitGlass().opacity(introHolding ? 0 : 1).allowsHitTesting(!introPresented)
                 }.frame(maxWidth: 600).padding(.horizontal, inset).padding(.vertical, compact ? 3 : 6)
+                if introPresented {
+                    OrbitIntroForeground(centerY: introCenter, planetRadius: globeHeight * 0.42)
+                        .opacity(introHolding ? 1 : 0).allowsHitTesting(false)
+                    Color.clear.contentShape(Rectangle()).onTapGesture { finishIntro() }
+                        .accessibilityLabel("Пропустить заставку").accessibilityAddTraits(.isButton)
+                }
             }
         }.foregroundStyle(.white).buttonStyle(OrbitTapStyle()).preferredColorScheme(.dark)
         .environment(\.orbitAppearance, appearance)
+        .scrollIndicators(.hidden)
         .task { try? await vpn.load(); handleShortcut() }
+        .task {
+            guard introPresented else { introFinished = true; return }
+            withAnimation(.easeInOut(duration: 0.85)) { introRevealed = true }
+            try? await Task.sleep(nanoseconds: 3_650_000_000)
+            guard !Task.isCancelled else { return }
+            finishIntro()
+        }
         .onChange(of: shortcutDestination) { _, _ in handleShortcut() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { handleShortcut() } }
         .onChange(of: vpn.status) { _, value in
@@ -274,8 +324,13 @@ struct Dashboard: View {
             }
         }
     }
+    private func finishIntro() {
+        guard !introFinished, !introSettling else { return }
+        withAnimation(.easeInOut(duration: 0.65)) { introSettling = true; introRevealed = true } completion: { introFinished = true }
+    }
     private func handleShortcut() {
         guard let target = OrbitShortcutDestination(rawValue: shortcutDestination) else { return }
+        introFinished = true
         shortcutDestination = ""
         switch target {
         case .dashboard: tab = 0
@@ -331,11 +386,13 @@ struct Dashboard: View {
                 .frame(maxWidth: .infinity).padding(.vertical, 7).background(tab == index ? Color.white.opacity(0.025) : .clear, in: Capsule())
         }
     }
-    func metric(_ name: String, _ value: String, _ icon: String) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 20, weight: .light))
-            Text(name).font(.caption2).foregroundStyle(.secondary)
-            Text(value).font(.caption2.monospaced()).lineLimit(2).minimumScaleFactor(0.55)
-        }.frame(maxWidth: .infinity).padding(.vertical, 8).orbitGlass()
+    func diagnosticRow(_ name: String, _ value: String, _ icon: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(appearance.theme.edge).frame(width: 22)
+            Text(name).font(.system(size: 12, weight: .medium))
+            Spacer(minLength: 8)
+            Text(value).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                .lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.trailing)
+        }.frame(minHeight: 44)
     }
 }

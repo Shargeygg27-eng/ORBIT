@@ -35,7 +35,7 @@ struct OrbitPageChrome: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.orbitAppearance) private var appearance
     func body(content: Content) -> some View {
-        content.scrollContentBackground(.hidden).background { OrbitSpaceBackground() }
+        content.scrollIndicators(.hidden).scrollContentBackground(.hidden).background { OrbitSpaceBackground() }
             .foregroundStyle(.white).tint(appearance.theme.edge).toggleStyle(OrbitToggleStyle())
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -55,7 +55,7 @@ struct OrbitPageChrome: ViewModifier {
 extension View {
     func orbitPanel(_ radius: CGFloat = 18) -> some View { modifier(OrbitClearSurface(radius: radius)) }
     func orbitPage(_ title: String, onBack: (() -> Void)? = nil) -> some View { modifier(OrbitPageChrome(title: title, onBack: onBack)) }
-    func orbitList() -> some View { listStyle(.insetGrouped).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 46) }
+    func orbitList() -> some View { listStyle(.insetGrouped).scrollIndicators(.hidden).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 46) }
     func orbitListRows() -> some View { listRowBackground(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.025))).listRowSeparatorTint(Color.white.opacity(0.09)) }
 }
 struct OrbitActionTile: View {
