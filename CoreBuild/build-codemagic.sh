@@ -12,8 +12,17 @@ export GOTOOLCHAIN=go1.27.3
 go version
 xcodebuild -version
 test "$(xcodebuild -version | head -1)" = "Xcode 26.3"
-command -v rustc >/dev/null || { echo "Rust toolchain required"; exit 1; }
-rustup target add aarch64-apple-ios
+# Codemagic does not preinstall Rust on every macOS image.
+if ! command -v rustup >/dev/null; then
+  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
+  /bin/sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable --no-modify-path
+fi
+export PATH="$HOME/.cargo/bin:$PATH"
+rustup toolchain install stable --profile minimal
+rustup default stable
+rustup target add --toolchain stable aarch64-apple-ios
+rustc --version
+rustup target list --installed
 command -v xcodegen >/dev/null || brew install xcodegen
 for dest in orbit-source orbit-app; do
   git clone --quiet --local --no-hardlinks "$CM_BUILD_DIR" "$dest"
