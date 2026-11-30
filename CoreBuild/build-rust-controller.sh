@@ -6,6 +6,9 @@ ROOT="${SRCROOT:?}"
 OUT="${DERIVED_FILE_DIR:?}/libOrbitController.a"
 WORK="${DERIVED_FILE_DIR}/orbit-controller"
 mkdir -p "$WORK"
+# Run the dependency-free decision-layer tests on the build host first.
+rustc --edition=2021 --test "$ROOT/RustController/src/lib.rs" -o "$WORK/controller-tests"
+"$WORK/controller-tests"
 export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}"
 libs=()
 for arch in ${ARCHS:?}; do

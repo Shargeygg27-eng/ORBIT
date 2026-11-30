@@ -22,19 +22,11 @@ final class XrayEngine: ProxyEngine {
         let port = try api.freePort()
         let root = try settings.config(original, port: port)
         let json = String(decoding: try JSONSerialization.data(withJSONObject: root), as: UTF8.self)
-        do {
-            try api.start(json: json)
-            started = true
-        } catch {
-            if (try? api.running()) == true { try? api.stop() }
-            throw error
-        }
-        do {
-            guard try api.running() else { throw TunnelFailure.bridgeStart }
-        } catch {
-            try? stop()
-            throw error
-        }
+        // Retain ownership even if the native start call fails partway through.
+        // The selector must prove cleanup before attempting another engine.
+        started = true
+        try api.start(json: json)
+        guard try api.running() else { throw TunnelFailure.bridgeStart }
         return port
     }
 
@@ -43,7 +35,10 @@ final class XrayEngine: ProxyEngine {
 
     func stop() throws {
         guard started else { return }
-        try api.stop()
+        if try api.running() {
+            try api.stop()
+        }
+        guard try !api.running() else { throw TunnelFailure.busy }
         started = false
     }
 }

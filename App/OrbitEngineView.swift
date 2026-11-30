@@ -14,7 +14,7 @@ struct OrbitEngineView: View {
         NavigationStack {
             List {
                 Section("Активный движок") {
-                    HStack { Image(systemName: "cpu").font(.system(size: 29, weight: .light)); VStack(alignment: .leading, spacing: 5) { Text(vpn.tunnelStatus?.activeEngine ?? engine.title).font(.title.weight(.light)); Text("Xray · Ferrum · sing-box · Mihomo").font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 12)
+                    HStack { Image(systemName: "cpu").font(.system(size: 29, weight: .light)); VStack(alignment: .leading, spacing: 5) { Text([.connected, .reasserting].contains(vpn.status) ? (vpn.tunnelStatus?.activeEngine ?? "Не подтверждён") : "Не запущен").font(.title.weight(.light)); Text("Xray · Ferrum · sing-box · Mihomo").font(.caption).foregroundStyle(.secondary) }; Spacer() }.padding(.vertical, 12)
                     if [.connected, .reasserting].contains(vpn.status), let status = vpn.tunnelStatus {
                         LabeledContent("Версия активного ядра", value: status.version ?? "Не определена")
                         LabeledContent("Контроллер", value: status.controllerVersion ?? "Не подтверждён")

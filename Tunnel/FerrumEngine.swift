@@ -1,11 +1,13 @@
 import Foundation
 import XrayMobileAdapter
+import OrbitCore
 
 /// Uses the same existing SOCKS/packet bridge, so the established network
 /// lifecycle, iOS routing, fail-closed handling and recovery stay in one place.
 final class FerrumEngine: ProxyEngine {
     private let api = XrayV3API()
     private var core: XrayCore?
+    private var port: Int?
     func start(profile: String, settings: OrbitNetworkSettings) throws -> Int {
         guard core == nil else { throw TunnelFailure.busy }
         // The Go-specific DNS hijacker must never be silently replaced.
@@ -45,22 +47,25 @@ final class FerrumEngine: ProxyEngine {
         core = instance
         do { try instance.start() }
         catch { throw TunnelFailure.bridgeStart }
+        guard OrbitextraListenerRunning(port) else { throw TunnelFailure.bridgeStart }
+        self.port = port
         return port
     }
     func stop() throws {
-        if let instance = core { try instance.stop(); core = nil }
+        if let instance = core { try instance.stop(); core = nil; port = nil }
     }
-    // SDK exposes start/stop, not a standalone running-state query for SOCKS.
-    func running() -> Bool { core != nil }
+    // This verifies the actual local SOCKS listener, not remote reachability.
+    func running() -> Bool { core != nil && (port.map { OrbitextraListenerRunning($0) } ?? false) }
     func version() -> String? { "Ferrum 0.10.1" }
 }
 
 final class OrbitEngineSelector: ProxyEngine {
     private let xray = XrayEngine()
     private var active: ProxyEngine?
+    private var poisoned = false
     var activeName: String? { if let native = active as? OrbitNativeEngine { return native.choice.title }; return active is FerrumEngine ? "Ferrum" : active is XrayEngine ? "Xray" : nil }
     func start(profile: String, settings: OrbitNetworkSettings) throws -> Int {
-        guard active == nil else { throw TunnelFailure.busy }
+        guard active == nil, !poisoned else { throw TunnelFailure.busy }
         let candidates = try OrbitRustController.plan(profile: profile, settings: settings)
         var last: Error = TunnelFailure.invalidConfig
         for choice in candidates {
@@ -78,13 +83,16 @@ final class OrbitEngineSelector: ProxyEngine {
             catch {
                 last = error
                 do { try candidate.stop(); active = nil }
-                catch { throw TunnelFailure.busy }
+                catch { poisoned = true; throw TunnelFailure.busy }
             }
         }
         throw last
     }
     func stop() throws {
-        if let engine = active { try engine.stop(); active = nil }
+        if let engine = active {
+            do { try engine.stop(); active = nil }
+            catch { poisoned = true; throw error }
+        }
     }
     func running() -> Bool { active?.running() ?? false }
     func version() -> String? { active?.version() }

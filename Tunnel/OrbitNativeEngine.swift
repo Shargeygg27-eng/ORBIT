@@ -11,6 +11,8 @@ final class OrbitNativeEngine: ProxyEngine {
         let next = try XrayV3API().freePort()
         var error: NSError?
         let ok: Bool
+        // Retain the attempted instance until the selector calls stop.
+        port = next
         if choice == .singBox {
             ok = OrbitextraStartSingBox(next, json, &error)
         } else {
@@ -18,7 +20,6 @@ final class OrbitNativeEngine: ProxyEngine {
             ok = OrbitextraStartMihomo(next, root.path, json, &error)
         }
         guard ok else { throw TunnelFailure.bridgeStart }
-        port = next
         return next
     }
     func stop() throws {
