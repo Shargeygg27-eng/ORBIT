@@ -32,6 +32,7 @@ import Network
     func scan(store: ServerStore, vpn: VPNController) {
         guard !busy, store.vaultAvailable, [.invalid, .disconnected].contains(vpn.status) else { return }
         guard let network = networkKind else { message = "Сеть недоступна или ещё не определена."; return }
+        let transport = OrbitNetworkSettings.load().effectiveTransport
         let profiles = Array(store.servers.prefix(100))
         guard !profiles.isEmpty else { message = "Добавьте серверы."; return }
         busy = true; completed = 0; total = profiles.count; message = ""
@@ -52,7 +53,9 @@ import Network
                                   let outbounds = root["outbounds"] as? [[String: Any]], outbounds.count == 1 else {
                                 continuation.resume(returning: nil); return
                             }
-                            let result = try api.probe([.init(xrayJson: json, outboundTag: "")]).first
+                            let effective = try transport.apply(root)
+                            let data = try JSONSerialization.data(withJSONObject: ["outbounds": effective])
+                            let result = try api.probe([.init(xrayJson: String(decoding: data, as: UTF8.self), outboundTag: "orbit-proxy")]).first
                             continuation.resume(returning: result.flatMap { $0.success && $0.delay >= 0 ? $0.delay : nil })
                         } catch { continuation.resume(returning: nil) }
                     }
@@ -60,7 +63,7 @@ import Network
                 guard !Task.isCancelled, [.invalid, .disconnected].contains(vpn.status) else {
                     self.message = "Проверка остановлена."; return
                 }
-                do { try store.recordProbe(id: profile.id, testedLink: profile.link, delay: delay, network: network) }
+                do { try store.recordProbe(id: profile.id, testedLink: profile.link, delay: delay, network: network, transportRevision: transport.revision) }
                 catch { self.message = "Не удалось сохранить результат."; return }
                 self.completed += 1
             }

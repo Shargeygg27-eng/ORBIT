@@ -53,6 +53,8 @@ struct OrbitNetworkSettings: Codable, Equatable {
     var domainStrategy: DomainStrategy? = nil
     var quietLogs: Bool? = nil
     var automaticRecovery: Bool? = nil
+    var transportOptions: OrbitTransportOptions? = nil
+    var effectiveTransport: OrbitTransportOptions { transportOptions ?? .init() }
     var effectiveRecovery: Bool { automaticRecovery ?? false }
     var effectiveDNSMode: DNSMode { dnsMode ?? .plain }
     var effectiveDomainStrategy: DomainStrategy { domainStrategy ?? .asIs }
@@ -144,7 +146,8 @@ struct OrbitNetworkSettings: Codable, Equatable {
               let proto = proxy["protocol"] as? String, OrbitProfile.jsonProtocols.contains(proto) else { throw Invalid.settings }
         // Never allow imported top-level inbounds, routing, logs or API listeners.
         // Explicit user rules are applied in their displayed order.
-        proxy["tag"] = "orbit-proxy"
+        let effectiveOutbounds = try effectiveTransport.apply(original)
+        proxy = effectiveOutbounds[0]
         var inbound: [String: Any] = ["tag": "orbit-socks-in", "listen": "127.0.0.1", "port": port, "protocol": "socks", "settings": ["auth": "noauth", "udp": true, "userLevel": 0]]
         if sniffing { inbound["sniffing"] = ["enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": true] }
         var routeRules: [[String: Any]] = []
@@ -166,7 +169,7 @@ struct OrbitNetworkSettings: Codable, Equatable {
             }
             routeRules.append(entry)
         }
-        var out: [[String: Any]] = [proxy, ["tag": "orbit-block", "protocol": "blackhole"], ["tag": "orbit-direct", "protocol": "freedom"]]
+        var out: [[String: Any]] = [proxy, ["tag": "orbit-block", "protocol": "blackhole"], ["tag": "orbit-direct", "protocol": "freedom"]] + Array(effectiveOutbounds.dropFirst())
         var root: [String: Any] = [
             "inbounds": [inbound],
             "routing": ["domainStrategy": effectiveDomainStrategy.rawValue, "rules": routeRules],

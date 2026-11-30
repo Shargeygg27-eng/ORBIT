@@ -18,6 +18,7 @@ struct Dashboard: View {
     @AppStorage("orbit.adaptive.autoSelect") private var autoSelect = false
     @AppStorage("orbit.adaptive.failover") private var failover = false
     @State private var showAdaptive = false
+    @State private var showTransport = false
     @State private var tab = 0
     @State private var showImport = false
     @State private var showStealthSurf = false
@@ -100,6 +101,7 @@ struct Dashboard: View {
                             VStack(alignment: .leading, spacing: 16) {
                                 Text("Настройки").font(.title2.bold())
                                 Button { showAdaptive = true } label: { Label("ORBIT Adaptive", systemImage: "waveform.path.ecg").frame(maxWidth: .infinity).padding(14).orbitGlass() }
+                                Button { showTransport = true } label: { Label("ORBIT Transport", systemImage: "point.3.connected.trianglepath.dotted").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Button { showNetworkSettings = true } label: { Label("Сеть и маршрутизация", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Button { showSecurity = true } label: { Label("Security Center", systemImage: "shield.lefthalf.filled").frame(maxWidth: .infinity).padding(14).orbitGlass() }
                                 Text("Диагностика").font(.headline)
@@ -134,6 +136,7 @@ struct Dashboard: View {
             }
         }
         #endif
+        .sheet(isPresented: $showTransport) { OrbitTransportView(store: store, vpn: vpn) }
         .sheet(isPresented: $showAdaptive) { OrbitAdaptiveView(store: store, vpn: vpn, adaptive: adaptive) }
         .sheet(isPresented: $showSecurity) { OrbitSecurityView(store: store, vpn: vpn) }
         .sheet(isPresented: $showNetworkSettings) { OrbitNetworkSettingsView() }

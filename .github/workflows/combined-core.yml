@@ -95,7 +95,7 @@ jobs:
         run: |
           swiftc Shared/OrbitProfile.swift CoreBuild/ProfileChecks.swift -o "$RUNNER_TEMP/profile-checks"
           "$RUNNER_TEMP/profile-checks"
-          swiftc Shared/OrbitProfile.swift Shared/OrbitNetworkSettings.swift CoreBuild/NetworkChecks.swift -o "$RUNNER_TEMP/network-checks"
+          swiftc Shared/OrbitProfile.swift Shared/OrbitTransportOptions.swift Shared/OrbitNetworkSettings.swift CoreBuild/NetworkChecks.swift -o "$RUNNER_TEMP/network-checks"
           "$RUNNER_TEMP/network-checks"
           swiftc Shared/OrbitRecoveryPolicy.swift CoreBuild/RecoveryChecks.swift -o "$RUNNER_TEMP/recovery-checks"
           "$RUNNER_TEMP/recovery-checks"
@@ -103,6 +103,8 @@ jobs:
           "$RUNNER_TEMP/adaptive-checks"
           swiftc Shared/OrbitProfile.swift Shared/OrbitAdaptiveRank.swift Shared/OrbitFailoverPlan.swift CoreBuild/FailoverChecks.swift -o "$RUNNER_TEMP/failover-checks"
           "$RUNNER_TEMP/failover-checks"
+          swiftc Shared/OrbitProfile.swift Shared/OrbitTransportOptions.swift CoreBuild/TransportChecks.swift -o "$RUNNER_TEMP/transport-checks"
+          "$RUNNER_TEMP/transport-checks"
       - name: Generate project and resolve packages
         working-directory: orbit-app
         run: |
