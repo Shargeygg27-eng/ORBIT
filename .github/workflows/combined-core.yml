@@ -1,5 +1,5 @@
 name: ORBIT — Main Build
-# Build 14: split diagnostics report into individually type-checked expressions.
+# Build 15: SHIELD / SPECTRE consent-gated network audit.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
@@ -242,6 +242,11 @@ jobs:
         run: |
           swiftc Shared/OrbitPerformancePolicy.swift CoreBuild/PerformanceChecks.swift -o "$RUNNER_TEMP/performance-checks"
           "$RUNNER_TEMP/performance-checks"
+      - name: Test SPECTRE policy
+        working-directory: orbit-app
+        run: |
+          swiftc Shared/OrbitSpectrePolicy.swift CoreBuild/SpectreChecks.swift -o "$RUNNER_TEMP/spectre-checks"
+          "$RUNNER_TEMP/spectre-checks"
       - name: Test StealthSurfConnect package
         working-directory: orbit-app/StealthSurfConnect
         run: swift test

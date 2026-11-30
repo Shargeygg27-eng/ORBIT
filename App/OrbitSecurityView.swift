@@ -7,6 +7,7 @@ struct OrbitSecurityView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var protection = OrbitNetworkSettings.load().effectiveStrictProtection
     @State private var confirmProtection = false
+    @State private var showSpectre = false
     @State private var message = ""
     @StateObject private var audit = OrbitLeakDiagnostics()
     @Environment(\.scenePhase) private var scenePhase
@@ -22,7 +23,7 @@ struct OrbitSecurityView: View {
     }
     private var auditContext: AuditContext? {
         guard scenePhase == .active, vpn.status == .connected, let info = vpn.tunnelStatus,
-              let session = info.sessionIdentity, info.engineRunning, info.bridgeConnected,
+              OrbitSpectrePolicy.fresh(info.sampledAt), let session = info.sessionIdentity, info.engineRunning, info.bridgeConnected,
               !info.recovering, info.failClosed != true else { return nil }
         return .init(session: session, profile: info.activeProfileID, engine: info.activeEngine, bridge: info.bridge, recoveries: info.recoveryCount)
     }
@@ -32,6 +33,10 @@ struct OrbitSecurityView: View {
             List {
                 Section {
                     VStack(spacing: 9) { Image(systemName: "shield.lefthalf.filled").font(.system(size: 38, weight: .ultraLight)).foregroundStyle(Color(red: 0.93, green: 0.23, blue: 0.28)); Text(vpn.label).font(.title3.weight(.light)); Text("Состояние защиты подтверждается отдельной проверкой").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.vertical, 12)
+                }.orbitListRows()
+                Section("Сетевой аудит") {
+                    Button { showSpectre = true } label: { Label("ORBIT SPECTRE", systemImage: "waveform.path.ecg") }
+                    Text("Сравнение внешних IP, GeoIP, HTTPS и локальное состояние маршрутов. Только по вашему согласию.").font(.caption)
                 }.orbitListRows()
                 Section("Хранилище") {
                     LabeledContent("ORBIT SHIELD", value: "Проверка ресурсов при запуске VPN")
@@ -102,6 +107,7 @@ struct OrbitSecurityView: View {
                     Text("Watchdog проверяет состояние ядра и моста каждые 10 секунд. При отказе возможны ограниченные попытки восстановления, если включена эта настройка. В строгом режиме после исчерпания попыток трафик блокируется в живом расширении.")
                 }.orbitListRows().font(.footnote)
             }.orbitList().orbitPage("ORBIT SHIELD")
+                .sheet(isPresented: $showSpectre) { OrbitSpectreView(vpn: vpn) }
                 .alert("Включить строгую защиту?", isPresented: $confirmProtection) {
                     Button("Отмена", role: .cancel) {}
                     Button("Включить") { saveProtection() }
