@@ -9,15 +9,35 @@ struct OrbitSecurityView: View {
     @State private var confirmProtection = false
     @State private var message = ""
     @StateObject private var audit = OrbitLeakDiagnostics()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var integrityResult: Bool?
+    @State private var integrityRequest = UUID()
+    @State private var auditRequest: UUID?
+    private struct AuditContext: Equatable {
+        let session: UUID
+        let profile: UUID?
+        let engine: String?
+        let bridge: String
+        let recoveries: Int
+    }
+    private var auditContext: AuditContext? {
+        guard scenePhase == .active, vpn.status == .connected, let info = vpn.tunnelStatus,
+              let session = info.sessionIdentity, info.engineRunning, info.bridgeConnected,
+              !info.recovering, info.failClosed != true else { return nil }
+        return .init(session: session, profile: info.activeProfileID, engine: info.activeEngine, bridge: info.bridge, recoveries: info.recoveryCount)
+    }
+    private var pollStatus: Bool { scenePhase == .active && [.connected, .reasserting].contains(vpn.status) }
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    VStack(spacing: 9) { Image(systemName: "shield.lefthalf.filled").font(.system(size: 38, weight: .ultraLight)).foregroundStyle(Color(red: 0.82, green: 0.74, blue: 0.96)); Text(vpn.label).font(.title3.weight(.light)); Text("Состояние защиты подтверждается отдельной проверкой").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.vertical, 12)
+                    VStack(spacing: 9) { Image(systemName: "shield.lefthalf.filled").font(.system(size: 38, weight: .ultraLight)).foregroundStyle(Color(red: 0.93, green: 0.23, blue: 0.28)); Text(vpn.label).font(.title3.weight(.light)); Text("Состояние защиты подтверждается отдельной проверкой").font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.vertical, 12)
                 }.orbitListRows()
                 Section("Хранилище") {
                     LabeledContent("ORBIT SHIELD", value: "Проверка ресурсов при запуске VPN")
-                    LabeledContent("Ресурсы приложения", value: OrbitAppIntegrity.verify() ? "SHA-256 совпадает" : "Не подтверждены")
+                    LabeledContent("Ресурсы приложения", value: integrityResult.map { $0 ? "SHA-256 совпадает" : "Не подтверждены" } ?? "Проверка…")
+                    Button("Перепроверить ресурсы") { integrityRequest = UUID() }.disabled(integrityResult == nil)
+                    Text("Сравнение с локальным манифестом, не цифровая подпись и не проверка всего исполняемого кода.").font(.caption).foregroundStyle(.secondary)
                     LabeledContent("Профили AES-GCM", value: store.vaultAvailable ? "Доступно" : "Недоступно")
                     Text("Ключ AES-256 хранится в Keychain устройства. Профили не синхронизируются через iCloud.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -43,6 +63,11 @@ struct OrbitSecurityView: View {
                         LabeledContent("Ядро запущено", value: info.engineRunning ? "Да" : "Нет")
                         LabeledContent("Мост подключён", value: info.bridgeConnected ? "Да" : "Нет")
                         LabeledContent("Режим DNS", value: info.dnsMode == "fake" ? "FakeDNS + DoH" : info.dnsMode == "split" ? "Раздельный DoH" : info.dnsMode == "doh" ? "DoH" : "Обычный")
+                        if info.dnsMode == "doh" {
+                            LabeledContent("Резервный DoH", value: info.dnsFallbackConfigured.map { $0 ? "Настроен" : "Нет" } ?? "Не определено")
+                            LabeledContent("DNS-кеш", value: info.dnsCacheConfigured.map { $0 ? "Включён" : "Выключен" } ?? "Не определён")
+                            if let ms = info.dnsTimeoutMs { LabeledContent("Тайм-аут DNS", value: "\(ms) мс") }
+                        }
                         LabeledContent("Логи ядра", value: info.quietLogs ? "Отключены" : "Предупреждения")
                         LabeledContent("Правила DIRECT", value: info.hasDirectRules ? "Есть" : "Нет")
                         LabeledContent("MTU", value: String(info.mtu))
@@ -66,8 +91,9 @@ struct OrbitSecurityView: View {
                     LabeledContent("IPv4", value: audit.ipv4)
                     LabeledContent("IPv6", value: audit.ipv6)
                     if let date = audit.checkedAt { LabeledContent("Измерено", value: date.formatted(date: .omitted, time: .standard)) }
-                    Button("Проверить внешние адреса") { Task { await audit.run(connected: { vpn.status == .connected }) } }
-                        .disabled(audit.running || vpn.status != .connected)
+                    Button("Проверить внешние адреса") { auditRequest = UUID() }
+                        .disabled(audit.running || auditContext == nil)
+                    if audit.running { Button("Отменить проверку") { auditRequest = nil; audit.invalidate() } }
                     Text("Запросы к ipify отправляются только по вашей команде. DNS leak-test и проверка при падении туннеля требуют отдельного стенда.").font(.caption)
                     if !audit.note.isEmpty { Text(audit.note).font(.caption) }
                 }.orbitListRows()
@@ -75,13 +101,31 @@ struct OrbitSecurityView: View {
                     Text("Запуск ядра не доказывает доступность интернета или отсутствие утечек. DNS, IPv6 и поведение при отключении VPN требуют отдельных испытаний.")
                     Text("Watchdog проверяет состояние ядра и моста каждые 10 секунд. При отказе возможны ограниченные попытки восстановления, если включена эта настройка. В строгом режиме после исчерпания попыток трафик блокируется в живом расширении.")
                 }.orbitListRows().font(.footnote)
-            }.orbitList().orbitPage("Security Center")
+            }.orbitList().orbitPage("ORBIT SHIELD")
                 .alert("Включить строгую защиту?", isPresented: $confirmProtection) {
                     Button("Отмена", role: .cancel) {}
                     Button("Включить") { saveProtection() }
                 } message: { Text("Локальная сеть, AirDrop, уведомления и некоторые сервисы могут перестать работать. Если интернет пропадёт, отключите ORBIT вручную. Не является MDM Always-On VPN.") }
 
-                .onAppear { vpn.refreshTunnelStatus() }
+                .task(id: integrityRequest) {
+                    integrityResult = nil
+                    let result = await Task.detached(priority: .utility) { OrbitAppIntegrity.verify() }.value
+                    guard !Task.isCancelled else { return }
+                    integrityResult = result
+                }
+                .task(id: pollStatus) {
+                    guard pollStatus else { return }
+                    while !Task.isCancelled && pollStatus {
+                        vpn.refreshTunnelStatus()
+                        do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { break }
+                    }
+                }
+                .task(id: auditRequest) {
+                    guard auditRequest != nil, let context = auditContext else { return }
+                    await audit.run(connected: { auditContext == context })
+                }
+                .onChange(of: auditContext) { _, _ in auditRequest = nil; audit.invalidate() }
+                .onDisappear { auditRequest = nil; audit.invalidate() }
         }.preferredColorScheme(.dark)
     }
     private func saveProtection() {

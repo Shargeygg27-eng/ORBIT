@@ -49,6 +49,9 @@ struct OrbitNetworkSettingsView: View {
                         Toggle("DNS-кеш", isOn: Binding(get: { draft.effectiveDoHCache }, set: { draft.dohCacheEnabled = $0 }))
                         Text("Резервный сервер также получает запросы по HTTPS через прокси. Используется последовательно при неудаче основного. Обычный DNS не включается автоматически.").font(.caption).foregroundStyle(.secondary)
                     }
+                    if let info = vpn.tunnelStatus, [.connected, .reasserting].contains(vpn.status) {
+                        LabeledContent("Активный режим", value: info.dnsMode.uppercased())
+                    }
                     if draft.effectiveDNSMode == .split { Text("Российские домены: Яндекс DNS напрямую по HTTPS. Остальные: выбранный DoH через VPN. При ошибке российского DNS нет переключения на другой резолвер. Несовместимо со строгим режимом и Ferrum.").font(.caption).foregroundStyle(.secondary) }
                     else { Text(draft.effectiveDNSMode == .fake ? "Виртуальные IPv4/IPv6 с обратным преобразованием в домены; внутренние запросы используют DoH. Требует Sniffing и AsIs. Несовместимо с DIRECT и IP/GeoIP-правилами в этой версии. После переподключения старые записи DNS могут временно не работать." : draft.effectiveDNSMode == .doh ? "A/AAAA-запросы через HTTPS и прокси. Резервный DoH опционален; отката на обычный DNS нет. Для других типов записей возвращается пустой ответ. Требует испытания на устройстве." : "Обычный DNS через прокси.").font(.caption).foregroundStyle(.secondary) }
                 }.orbitListRows()

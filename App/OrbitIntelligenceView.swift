@@ -156,6 +156,7 @@ struct OrbitIntelligenceView: View {
         do {
             var settings = try OrbitNetworkSettings.loadValidated()
             settings.dnsMode = .doh; settings.dns = .cloudflare
+            if settings.dohFallback == .cloudflare { settings.dohFallback = nil }
             UserDefaults.standard.set(try settings.encoded(), forKey: OrbitNetworkSettings.storageKey)
             append("DoH сохранён. Применится после переподключения.")
         } catch { append("Настройки не изменены: проверка не прошла.") }
