@@ -32,7 +32,6 @@ struct OrbitClearSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return content.background(.ultraThinMaterial, in: shape)
-            .overlay { shape.fill(Color.black.opacity(settingsGlass ? 0.24 : 0.14)).allowsHitTesting(false).blendMode(.destinationOver) }
             .overlay { shape.strokeBorder(Color.white.opacity(0.14), lineWidth: 0.65).allowsHitTesting(false) }
             .contentShape(shape)
     }

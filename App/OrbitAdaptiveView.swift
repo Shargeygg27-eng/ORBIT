@@ -33,6 +33,15 @@ struct OrbitAdaptiveView: View {
                     } else { Text("Нет свежих успешных проверок.").foregroundStyle(.secondary) }
                 }.orbitListRows()
                 }
+                if scope == .network {
+                    Section("Текущая сеть") {
+                        LabeledContent("Тип сети", value: adaptive.networkKind ?? "Не определён")
+                        if let kind = adaptive.networkKind, let best = store.recommended(mode: selectedMode, network: kind) {
+                            LabeledContent("Рекомендация", value: best.name)
+                            Button("Выбрать рекомендованный") { store.selected = best.id }.disabled(!offline || adaptive.busy)
+                        } else { Text("Нет свежих успешных проверок.").foregroundStyle(.secondary) }
+                    }.orbitListRows()
+                }
                 if scope != .auto {
                 Section("Проверка через Xray") {
                     Text("При отключённом ORBIT выполняет HTTPS-запрос к www.gstatic.com через каждый прокси. Серверы StealthSurf проверяются наравне с другими. Это не ICMP-пинг.").font(.caption)

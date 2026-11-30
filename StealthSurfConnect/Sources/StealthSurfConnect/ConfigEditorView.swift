@@ -240,9 +240,8 @@ struct ConfigEditorView: View {
     private var ruleDivider: some View { Rectangle().fill(.white.opacity(0.13)).frame(height: 1).padding(.horizontal, 12) }
     private func glassSurface(_ radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return shape.fill(LinearGradient(colors: [Color(white: 0.16), Color(white: 0.065), Color(white: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.48), .white.opacity(0.12), .white.opacity(0.32)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.9))
-            .overlay(alignment: .top) { shape.strokeBorder(.white.opacity(0.06), lineWidth: 3).blur(radius: 2).clipShape(shape) }
+        return shape.fill(.ultraThinMaterial)
+            .overlay(shape.strokeBorder(.white.opacity(0.14), lineWidth: 0.65))
             .allowsHitTesting(false)
     }
     private func tag(_ title: String, color: Color) -> some View {

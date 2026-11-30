@@ -16,6 +16,8 @@ import Foundation
         precondition(OrbitAssistantIntent.classify("как?", previous: .dns) == .dns)
         precondition(OrbitAssistantIntent.classify("stlth_secret") == .unknown)
         precondition(OrbitAssistantIntent.classify("vless://secret") == .unknown)
+        precondition(OrbitAssistantIntent.classify("Какое ядро?") == .engine)
+        precondition(OrbitAssistantIntent.classify("Маршрутизация") == .routing)
         print("Assistant and subscription checks passed")
     }
 }

@@ -52,11 +52,13 @@ struct OrbitConnectPage: ViewModifier {
   content.scrollIndicators(.hidden).tint(.white).foregroundStyle(.white)
    .toggleStyle(OrbitConnectSwitch()).toolbar(.hidden,for:.navigationBar)
    .safeAreaInset(edge:.top,spacing:0) {
-    HStack(spacing:13) {
-     Button { dismiss() } label: { Image(systemName:"chevron.left").font(.system(size:17,weight:.medium)).frame(width:44,height:44).background(Circle().fill(.white.opacity(0.055))).overlay(Circle().strokeBorder(.white.opacity(0.45),lineWidth:0.8)) }.buttonStyle(OrbitConnectTap()).accessibilityLabel("Назад")
-     VStack(alignment:.leading,spacing:3) { Text("O R B I T  /  CONNECT").font(.system(size:9,weight:.medium)).foregroundStyle(.secondary); Text(title).font(.system(size:22,weight:.semibold)).fixedSize(horizontal:false,vertical:true) }
-     Spacer(minLength:0)
-    }.padding(.horizontal,18).padding(.vertical,9).background(Color.black.opacity(0.12))
+    ZStack {
+     Text(title).font(.system(size:21,weight:.semibold)).multilineTextAlignment(.center).padding(.horizontal,52)
+     HStack {
+      Button { dismiss() } label: { Image(systemName:"chevron.left").font(.system(size:21,weight:.medium)).foregroundStyle(Color(red:0.93,green:0.23,blue:0.28)).frame(width:44,height:44) }.buttonStyle(OrbitConnectTap()).accessibilityLabel("Назад")
+      Spacer(minLength:0)
+     }
+    }.padding(.horizontal,10).frame(minHeight:54).background(.ultraThinMaterial)
    }
  }
 }

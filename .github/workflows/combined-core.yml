@@ -217,6 +217,7 @@ jobs:
         run: |
           xcodegen generate
           xcodebuild -resolvePackageDependencies -project ORBIT.xcodeproj -scheme ORBIT
+      # Preserve complete server management and material UI in the redesigned app.
       # Link UIKit explicitly for UIDevice referenced by the unified Go archive.
       - name: Compile ORBIT with combined core
         working-directory: orbit-app
