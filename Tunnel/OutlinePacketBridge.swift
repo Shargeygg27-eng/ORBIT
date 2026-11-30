@@ -3,6 +3,7 @@ import OrbitCore
 
 /// Outline-specific implementation. No Network Extension types are exposed.
 final class OutlinePacketBridge: PacketBridge {
+    let name = "Outline"
     private var tunnel: Tun2socksTunnelProtocol?
     private var client: OutlineClient?
     private var writer: OutlinePacketWriter?

@@ -188,7 +188,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard messageData == OrbitTunnelStatus.request, let network = self.activeNetwork else {
                 completionHandler?(nil); return
             }
-            let status = OrbitTunnelStatus(version: self.engine.version(), bridge: "Outline",
+            let status = OrbitTunnelStatus(version: self.engine.version(), bridge: self.bridge?.name ?? "Не активен",
                 bridgeConnected: self.bridge?.isConnected == true, engineRunning: self.engine.running(),
                 dnsMode: network.effectiveDNSMode.rawValue, quietLogs: network.effectiveQuietLogs,
                 hasDirectRules: network.rules.contains { $0.enabled && $0.target == .direct },

@@ -4,6 +4,7 @@ import Foundation
 /// All lifecycle and input calls are serialized by the provider. Output may
 /// arrive on a foreign thread. A stopped bridge must not emit further packets.
 protocol PacketBridge: AnyObject {
+    var name: String { get }
     var isConnected: Bool { get }
     func start(port: Int, output: @escaping (Data) -> Bool) throws
     func write(_ packet: Data) throws

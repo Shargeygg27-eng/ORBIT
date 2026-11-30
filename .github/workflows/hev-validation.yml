@@ -1,0 +1,51 @@
+name: HEV public packet bridge validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [orbit-premium]
+    paths: ['.github/workflows/hev-validation.yml', 'CoreBuild/HEVSocketpairCheck.c']
+permissions:
+  contents: read
+jobs:
+  public-descriptor-smoke:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: orbit-app
+      - uses: actions/checkout@v4
+        with:
+          repository: heiher/hev-socks5-tunnel
+          ref: 2.20.0
+          submodules: recursive
+          path: hev
+      - name: Compile native macOS static library
+        working-directory: hev
+        run: |
+          set -euo pipefail
+          ARCH=$(uname -m)
+          make PP="xcrun --sdk macosx clang" CC="xcrun --sdk macosx clang" CFLAGS="-arch $ARCH -mmacosx-version-min=13.0" LFLAGS="-arch $ARCH -mmacosx-version-min=13.0" static
+          libtool -static -o "$RUNNER_TEMP/hev-macos.a" bin/libhev-socks5-tunnel.a third-part/lwip/bin/liblwip.a third-part/yaml/bin/libyaml.a third-part/hev-task-system/bin/libhev-task-system.a
+      - name: Test externally owned datagram descriptor and restart
+        run: |
+          xcrun --sdk macosx clang -Wall -Wextra -Ihev/src orbit-app/CoreBuild/HEVSocketpairCheck.c "$RUNNER_TEMP/hev-macos.a" -o "$RUNNER_TEMP/hev-check"
+          "$RUNNER_TEMP/hev-check"
+      - name: Compile iOS arm64 static library
+        working-directory: hev
+        run: |
+          set -euo pipefail
+          make clean
+          make PP="xcrun --sdk iphoneos clang" CC="xcrun --sdk iphoneos clang" CFLAGS="-arch arm64 -miphoneos-version-min=17.0" LFLAGS="-arch arm64 -miphoneos-version-min=17.0" static
+          mkdir -p "$RUNNER_TEMP/hev-ios/include/HevSocks5Tunnel"
+          cp src/hev-main.h module.modulemap "$RUNNER_TEMP/hev-ios/include/HevSocks5Tunnel/"
+          libtool -static -o "$RUNNER_TEMP/hev-ios/libhev-socks5-tunnel.a" bin/libhev-socks5-tunnel.a third-part/lwip/bin/liblwip.a third-part/yaml/bin/libyaml.a third-part/hev-task-system/bin/libhev-task-system.a
+          xcodebuild -create-xcframework -library "$RUNNER_TEMP/hev-ios/libhev-socks5-tunnel.a" -headers "$RUNNER_TEMP/hev-ios/include" -output "$RUNNER_TEMP/HevSocks5Tunnel.xcframework"
+          cp LICENSE "$RUNNER_TEMP/hev-ios/LICENSE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HEV-ios-arm64-validation
+          path: |
+            ${{ runner.temp }}/HevSocks5Tunnel.xcframework
+            ${{ runner.temp }}/hev-ios/LICENSE
+          if-no-files-found: error

@@ -1,4 +1,5 @@
 name: Combined Xray core
+# Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
   push:
