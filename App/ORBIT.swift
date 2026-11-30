@@ -432,7 +432,7 @@ struct Dashboard: View {
                 store.selected = best.id
             }
             let plan = !active && failover && adaptive.networkKind != nil ? store.failoverPlan(mode: .init(rawValue: adaptiveMode) ?? .stability, network: adaptive.networkKind) : nil
-            await vpn.toggle(link: store.link, plan: plan, profileID: store.selected)
+            await vpn.toggle(link: store.link, plan: plan, profileID: store.selected, networkKind: adaptive.networkKind)
         }
     }
     private var connectionGlassCard: some View {

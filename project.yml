@@ -61,6 +61,7 @@ targets:
           - $(SRCROOT)/Shared/OrbitEngineCompatibility.swift
           - $(SRCROOT)/Shared/OrbitConfigEngine.swift
           - $(SRCROOT)/Shared/OrbitNetworkObservation.swift
+          - $(SRCROOT)/Shared/OrbitRoutePreview.swift
         outputFiles:
           - $(DERIVED_FILE_DIR)/libOrbitController.a
     dependencies:

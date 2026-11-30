@@ -27,6 +27,22 @@ import Foundation
         var a = OrbitTransportOptions(); a.fragmentation = true
         var b = a; b.grpcMultiMode = false
         precondition(a.revision != b.revision)
-        print("Universal config and network memory checks passed")
+        var adaptive = OrbitNetworkSettings()
+        adaptive.adaptiveMTU = true; adaptive.wifiMTU = 1450; adaptive.cellularMTU = 1280
+        precondition(adaptive.resolvedForNetwork("wifi").mtu == 1450)
+        precondition(adaptive.resolvedForNetwork("cellular").mtu == 1280)
+        precondition(adaptive.resolvedForNetwork(nil).mtu == 1400)
+        adaptive.wifiMTU = 100
+        do { try adaptive.validate(); fatalError("accepted invalid MTU") } catch {}
+        var routing = OrbitNetworkSettings(); routing.smartRouting = false; routing.sniffing = true
+        routing.rules = [.init(kind: .domain, value: "example.org", target: .block)]
+        precondition(try! OrbitRoutePreview.preview(host: "www.example.org", port: 443, transport: "tcp", settings: routing).hasPrefix("BLOCK"))
+        precondition(try! OrbitRoutePreview.preview(host: "example.org", port: 53, transport: "udp", settings: routing).hasPrefix("PROXY"))
+        routing.rules = [.init(kind: .ip, value: "192.0.2.0/24", target: .block)]
+        precondition(try! OrbitRoutePreview.preview(host: "192.0.2.25", port: 443, transport: "tcp", settings: routing).hasPrefix("BLOCK"))
+        precondition(try! OrbitRoutePreview.preview(host: "192.0.3.25", port: 443, transport: "tcp", settings: routing).hasPrefix("PROXY"))
+        routing.rules = [.init(kind: .geoip, value: "RU", target: .block)]
+        precondition(try! OrbitRoutePreview.preview(host: "192.0.2.25", port: 443, transport: "tcp", settings: routing).hasPrefix("Не определено"))
+        print("Universal config, network memory, adaptive MTU and route preview checks passed")
     }
 }

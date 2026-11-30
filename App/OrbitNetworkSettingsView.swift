@@ -11,6 +11,10 @@ struct OrbitNetworkSettingsView: View {
     @State private var message = ""
     @State private var confirmDirect = false
     @State private var ruleEditMode: EditMode = .inactive
+    @State private var previewHost = ""
+    @State private var previewPort = 443
+    @State private var previewNetwork = "tcp"
+    @State private var previewResult = ""
     private let catalog = OrbitGeoCatalog.load()
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -39,7 +43,14 @@ struct OrbitNetworkSettingsView: View {
                 }
                 if scope == .all || scope == .connection {
                 Section("Туннель") {
-                    Stepper("MTU: \(draft.mtu)", value: $draft.mtu, in: 1280...1500, step: 10)
+                    Stepper("Базовый MTU: \(draft.mtu)", value: $draft.mtu, in: 1280...1500, step: 10)
+                    Toggle("MTU по типу сети", isOn: Binding(get: { draft.adaptiveMTU ?? false }, set: { draft.adaptiveMTU = $0 }))
+                    if draft.adaptiveMTU == true {
+                        Stepper("Wi-Fi: \(draft.wifiMTU ?? draft.mtu)", value: Binding(get: { draft.wifiMTU ?? draft.mtu }, set: { draft.wifiMTU = $0 }), in: 1280...1500, step: 10)
+                        Stepper("Мобильная сеть: \(draft.cellularMTU ?? draft.mtu)", value: Binding(get: { draft.cellularMTU ?? draft.mtu }, set: { draft.cellularMTU = $0 }), in: 1280...1500, step: 10)
+                        Text("Выбирается при подключении. При смене сети активный MTU не меняется до нового сеанса.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let status = vpn.tunnelStatus, [.connected, .reasserting].contains(vpn.status) { LabeledContent("Активный MTU", value: String(status.mtu)) }
                     Toggle("Восстановление соединения", isOn: Binding(get: { draft.effectiveRecovery }, set: { draft.automaticRecovery = $0 }))
                     Text("При смене интерфейса сети или отказе ядра — до трёх попыток восстановления. Это не Kill Switch.").font(.caption).foregroundStyle(.secondary)
                     Toggle("Sniffing (только маршрутизация)", isOn: $draft.sniffing)
@@ -73,6 +84,17 @@ struct OrbitNetworkSettingsView: View {
                 }.orbitListRows()
                 }
                 if scope == .all || scope == .routing {
+                Section("Симулятор маршрута") {
+                    TextField("Домен или IP", text: $previewHost).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Порт", value: $previewPort, format: .number.grouping(.never)).keyboardType(.numberPad)
+                    Picker("Транспорт", selection: $previewNetwork) { Text("TCP").tag("tcp"); Text("UDP").tag("udp") }
+                    Button("Проверить маршрут") {
+                        do { previewResult = try OrbitRoutePreview.preview(host: previewHost, port: previewPort, transport: previewNetwork, settings: draft) }
+                        catch { previewResult = "Проверьте адрес, порт и настройки." }
+                    }
+                    if !previewResult.isEmpty { Text(previewResult).font(.subheadline) }
+                    Text("Локальная проверка черновика правил Xray без отправки пакетов. Не заменяет реальный результат ядра; GeoIP, GeoSite и Sniffing могут требовать дополнительной информации.").font(.caption).foregroundStyle(.secondary)
+                }.orbitListRows()
                 Section("Правила маршрутизации") {
                     if scope == .routing { Toggle("Sniffing (маршрутизация)", isOn: $draft.sniffing) }
                     Button(ruleEditMode == .active ? "Завершить изменение порядка" : "Изменить порядок правил") { ruleEditMode = ruleEditMode == .active ? .inactive : .active }
@@ -134,6 +156,10 @@ struct OrbitNetworkSettingsView: View {
                     if !message.isEmpty { Text(message).font(.caption) }
                 } footer: { Text("Настройки применяются при следующем подключении. Активный VPN не перезапускается автоматически.") }.orbitListRows()
             }
+            .onChange(of: draft) { _, _ in previewResult = "" }
+            .onChange(of: previewHost) { _, _ in previewResult = "" }
+            .onChange(of: previewPort) { _, _ in previewResult = "" }
+            .onChange(of: previewNetwork) { _, _ in previewResult = "" }
             .environment(\.editMode, $ruleEditMode)
             .orbitList().orbitPage(pageTitle).onAppear { vpn.refreshTunnelStatus() }
 

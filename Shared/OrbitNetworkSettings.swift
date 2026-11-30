@@ -106,6 +106,22 @@ struct OrbitNetworkSettings: Codable, Equatable {
         return try dnsServers()
     }
     var mtu = 1400
+    var adaptiveMTU: Bool? = nil
+    var wifiMTU: Int? = nil
+    var cellularMTU: Int? = nil
+    func resolvedForNetwork(_ kind: String?) -> Self {
+        var copy = self
+        if adaptiveMTU == true {
+            switch kind {
+            case "wifi": copy.mtu = wifiMTU ?? mtu
+            case "cellular": copy.mtu = cellularMTU ?? mtu
+            default: break
+            }
+        }
+        // The extension receives a fixed effective MTU for this session.
+        copy.adaptiveMTU = nil; copy.wifiMTU = nil; copy.cellularMTU = nil
+        return copy
+    }
     var sniffing = false
     var rules: [Rule] = []
     static let storageKey = "orbit.network.settings.v1"
@@ -126,7 +142,8 @@ struct OrbitNetworkSettings: Codable, Equatable {
         return values
     }
     func validate() throws {
-        guard (1280...1500).contains(mtu), rules.count <= 100 else { throw Invalid.settings }
+        guard (1280...1500).contains(mtu), rules.count <= 100,
+              [wifiMTU, cellularMTU].compactMap({ $0 }).allSatisfy({ (1280...1500).contains($0) }) else { throw Invalid.settings }
         _ = try tunnelDNSServers()
         if [.singBox, .mihomo].contains(effectiveEngine), !nativeCompatible { throw Invalid.settings }
         if effectiveEngine == .ferrum, effectiveDNSMode != .plain { throw Invalid.settings }

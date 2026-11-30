@@ -100,7 +100,7 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     }
     func ranked(mode: OrbitAdaptiveRank.Mode, network: String?) -> [OrbitServer] {
         let settings = OrbitNetworkSettings.load()
-        let revision = OrbitNetworkObservation.policyRevision(settings)
+        let revision = OrbitNetworkObservation.policyRevision(settings.resolvedForNetwork(network))
         let useMemory = UserDefaults.standard.object(forKey: "orbit.network.memory") as? Bool ?? true
         return servers.compactMap { server -> (OrbitServer, Double)? in
             guard let score = OrbitAdaptiveRank.score(server.probeSamples ?? [], mode: mode, network: network, transportRevision: settings.effectiveTransport.revision, method: "tcp") else { return nil }

@@ -15,7 +15,7 @@ xcrun --sdk macosx swiftc -sdk "$HOST_SDK" -target "$(uname -m)-apple-macosx13.0
     "$ROOT/Shared/OrbitProfile.swift" "$ROOT/Shared/OrbitTransportOptions.swift" \
     "$ROOT/Shared/OrbitNetworkSettings.swift" "$ROOT/Shared/OrbitNativeProfile.swift" \
     "$ROOT/Shared/OrbitEngineCompatibility.swift" "$ROOT/Shared/OrbitConfigEngine.swift" \
-    "$ROOT/Shared/OrbitNetworkObservation.swift" "$ROOT/CoreBuild/ConfigEngineChecks.swift" \
+    "$ROOT/Shared/OrbitNetworkObservation.swift" "$ROOT/Shared/OrbitRoutePreview.swift" "$ROOT/CoreBuild/ConfigEngineChecks.swift" \
     -o "$WORK/config-checks"
 "$WORK/config-checks"
 export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.0}"

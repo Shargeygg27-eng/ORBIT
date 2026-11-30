@@ -43,7 +43,7 @@ import Combine
             }
         }
     }
-    func toggle(link: String, plan: OrbitFailoverPlan? = nil, profileID: UUID? = nil) async {
+    func toggle(link: String, plan: OrbitFailoverPlan? = nil, profileID: UUID? = nil, networkKind: String? = nil) async {
         guard !toggling else { return }
         toggling = true; defer { toggling = false }
         errorMessage = ""
@@ -52,7 +52,8 @@ import Combine
             guard let manager = manager else { return }
             if [.connected, .connecting, .reasserting].contains(manager.connection.status) { manager.connection.stopVPNTunnel(); return }
             guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { errorMessage = "Import a server profile first"; return }
-            let network = try OrbitNetworkSettings.loadValidated()
+            let saved = try OrbitNetworkSettings.loadValidated()
+            let network = saved.resolvedForNetwork(networkKind)
             do { try OrbitConfigEngine.validateSelection(link, settings: network) }
             catch { errorMessage = "Профиль несовместим с выбранным ядром или сетевыми параметрами."; return }
             let encodedNetwork = try network.encoded()
