@@ -18,4 +18,8 @@ struct OrbitTunnelStatus: Codable {
     let activeProfileID: UUID?
     let failoverCount: Int
     let remainingAlternatives: Int
+    var strictProtection: Bool? = nil
+    var failClosed: Bool? = nil
+    var ipv4DefaultRoute: Bool? = nil
+    var ipv6DefaultRoute: Bool? = nil
 }

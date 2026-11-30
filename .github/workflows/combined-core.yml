@@ -12,6 +12,7 @@ jobs:
   combined-and-build:
     runs-on: macos-15
     timeout-minutes: 60
+    # Security milestone: strict routing and fail-closed settings checks.
     steps:
       - uses: actions/checkout@v4
         with:

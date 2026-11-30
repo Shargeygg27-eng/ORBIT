@@ -66,6 +66,16 @@ import Foundation
         precondition(geoRoutes[2]["ip"] as? [String] == ["geoip:ru"])
         fake.rules = [.init(kind: .geosite, value: "ext:evil.dat:foo")]
         do { try fake.validate(); fatalError("accepted external geo path") } catch {}
+        var strict = OrbitNetworkSettings()
+        precondition(!strict.effectiveStrictProtection)
+        strict.strictProtection = true
+        strict.rules = [.init(kind: .port, value: "443", target: .direct)]
+        do { try strict.validate(); fatalError("accepted strict protection with DIRECT") } catch {}
+        strict.rules[0].enabled = false
+        precondition(try! OrbitNetworkSettings.decode(strict.encoded()).effectiveStrictProtection)
+        strict.rules[0].enabled = true
+        strict.rules[0].target = .block
+        _ = try strict.config(source, port: 1080)
         print("Orbit network settings checks passed")
     }
 }

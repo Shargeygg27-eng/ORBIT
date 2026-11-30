@@ -59,6 +59,9 @@ struct OrbitNetworkSettings: Codable, Equatable {
     }
     var bridgeChoice: Bridge? = nil
     var effectiveBridge: Bridge { bridgeChoice ?? .outline }
+    // Optional for backwards-compatible decoding. Strict protection is opt-in.
+    var strictProtection: Bool? = nil
+    var effectiveStrictProtection: Bool { strictProtection ?? false }
     var automaticRecovery: Bool? = nil
     var transportOptions: OrbitTransportOptions? = nil
     var effectiveTransport: OrbitTransportOptions { transportOptions ?? .init() }
@@ -110,6 +113,9 @@ struct OrbitNetworkSettings: Codable, Equatable {
     func validate() throws {
         guard (1280...1500).contains(mtu), rules.count <= 100 else { throw Invalid.settings }
         _ = try tunnelDNSServers()
+        if effectiveStrictProtection {
+            guard !rules.contains(where: { $0.enabled && $0.target == .direct }) else { throw Invalid.settings }
+        }
         if effectiveDNSMode == .fake {
             guard sniffing, effectiveDomainStrategy == .asIs, !rules.contains(where: { $0.enabled && ($0.target == .direct || $0.kind == .ip || $0.kind == .geoip) }) else { throw Invalid.settings }
         }
@@ -141,6 +147,10 @@ struct OrbitNetworkSettings: Codable, Equatable {
                 if parts.count == 2 { guard let high = Int(parts[1]), (low...65535).contains(high) else { throw Invalid.settings } }
             }
         }
+    }
+    static func loadValidated() throws -> OrbitNetworkSettings {
+        guard let data = UserDefaults.standard.data(forKey: storageKey) else { return Self() }
+        return try decode(data)
     }
     static func load() -> OrbitNetworkSettings {
         guard let data = UserDefaults.standard.data(forKey: storageKey),

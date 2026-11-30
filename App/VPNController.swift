@@ -7,6 +7,7 @@ import Combine
     @Published var errorMessage = ""
     @Published private(set) var tunnelStatus: OrbitTunnelStatus?
     @Published private(set) var checkingStatus = false
+    @Published private(set) var systemStrictConfigured: Bool?
     private var statusRequest = UUID()
     private var toggling = false
     private var manager: NETunnelProviderManager?
@@ -28,6 +29,7 @@ import Combine
         let providerID = try providerIdentifier()
         manager = managers.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID } ?? NETunnelProviderManager()
         status = manager?.connection.status ?? .invalid
+        systemStrictConfigured = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks
         if let observer = observer { NotificationCenter.default.removeObserver(observer) }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: manager?.connection, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.status = self?.manager?.connection.status ?? .invalid }
@@ -42,17 +44,31 @@ import Combine
             guard let manager = manager else { return }
             if [.connected, .connecting, .reasserting].contains(manager.connection.status) { manager.connection.stopVPNTunnel(); return }
             guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { errorMessage = "Import a server profile first"; return }
+            let network = try OrbitNetworkSettings.loadValidated()
+            let encodedNetwork = try network.encoded()
             let config = NETunnelProviderProtocol()
             config.providerBundleIdentifier = try providerIdentifier()
             config.serverAddress = "ORBIT"
+            config.includeAllNetworks = network.effectiveStrictProtection
+            config.enforceRoutes = false
+            if network.effectiveStrictProtection {
+                config.excludeLocalNetworks = false
+                config.excludeAPNs = false
+                config.excludeCellularServices = false
+            }
             manager.protocolConfiguration = config
             manager.localizedDescription = "ORBIT VPN"
             manager.isEnabled = true
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             guard let session = manager.connection as? NETunnelProviderSession else { throw NSError(domain: "ORBIT", code: 3) }
-            let network = try OrbitNetworkSettings.load().encoded()
-            var options: [String: NSObject] = ["serverLink": link as NSString, OrbitNetworkSettings.optionKey: network as NSData]
+            guard let persisted = manager.protocolConfiguration as? NETunnelProviderProtocol,
+                  persisted.includeAllNetworks == network.effectiveStrictProtection,
+                  !network.effectiveStrictProtection || (!persisted.excludeLocalNetworks && !persisted.excludeAPNs && !persisted.excludeCellularServices) else {
+                throw NSError(domain: "ORBIT", code: 5, userInfo: [NSLocalizedDescriptionKey: "iOS не сохранила требуемый режим защиты. Подключение отменено."])
+            }
+            systemStrictConfigured = persisted.includeAllNetworks
+            var options: [String: NSObject] = ["serverLink": link as NSString, OrbitNetworkSettings.optionKey: encodedNetwork as NSData]
             if let profileID { options["orbitProfileID"] = profileID.uuidString as NSString }
             if let plan { options[OrbitFailoverPlan.optionKey] = try JSONEncoder().encode(plan.validated(primary: link)) as NSData }
             try session.startTunnel(options: options)

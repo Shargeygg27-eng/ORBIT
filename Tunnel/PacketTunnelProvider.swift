@@ -26,6 +26,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var lastRecovery: Date?
     private var healthySince: Date?
     private var recovering = false
+    private var failClosed = false
     private var sessionID = UUID()
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
@@ -46,6 +47,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard self.pendingStart == nil, self.bridge == nil, self.activeNetwork == nil else {
                 completionHandler(TunnelFailure.busy); return
             }
+            // The extension also checks saved OS policy, not only app-supplied flags.
+            if network.effectiveStrictProtection {
+                guard let config = self.protocolConfiguration as? NETunnelProviderProtocol,
+                      config.includeAllNetworks, !config.excludeLocalNetworks,
+                      !config.excludeAPNs, !config.excludeCellularServices else {
+                    completionHandler(TunnelFailure.invalidConfig); return
+                }
+            }
+            self.failClosed = false
             self.generation += 1
             let session = self.generation
             self.pendingStart = completionHandler
@@ -122,6 +132,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func beginRecovery(_ error: Error) {
+        guard !failClosed else { return }
         guard activeNetwork?.effectiveRecovery == true, activeProfile != nil else { failTunnel(error); return }
         guard !recovering else { return }
         recovering = true
@@ -133,7 +144,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func scheduleRecovery() {
-        guard recovering, pathAvailable, recoveryTask == nil else { return }
+        guard recovering, !failClosed, pathAvailable, recoveryTask == nil else { return }
         guard let delay = recovery.nextDelay() else { failTunnel(TunnelFailure.bridgeDisconnected); return }
         let id = sessionID
         let task = DispatchWorkItem { [weak self] in
@@ -188,13 +199,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             guard messageData == OrbitTunnelStatus.request, let network = self.activeNetwork else {
                 completionHandler?(nil); return
             }
-            let status = OrbitTunnelStatus(version: self.engine.version(), bridge: self.bridge?.name ?? "Не активен",
+            var status = OrbitTunnelStatus(version: self.engine.version(), bridge: self.bridge?.name ?? "Не активен",
                 bridgeConnected: self.bridge?.isConnected == true, engineRunning: self.engine.running(),
                 dnsMode: network.effectiveDNSMode.rawValue, quietLogs: network.effectiveQuietLogs,
                 hasDirectRules: network.rules.contains { $0.enabled && $0.target == .direct },
                 mtu: network.mtu, sampledAt: Date(), startedAt: self.startedAt,
                 recovering: self.recovering, recoveryCount: self.recoveryCount, lastRecovery: self.lastRecovery,
                 activeProfileID: self.activeProfileID, failoverCount: self.failoverCount, remainingAlternatives: self.alternatives.count)
+            status.strictProtection = network.effectiveStrictProtection
+            status.failClosed = self.failClosed
+            status.ipv4DefaultRoute = true
+            status.ipv6DefaultRoute = true
             completionHandler?(try? JSONEncoder().encode(status))
         }
     }
@@ -222,8 +237,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func readPackets() {
-        guard bridge != nil, !readPending else { return }
-        guard bridge?.isConnected == true else {
+        guard (bridge != nil || failClosed), !readPending else { return }
+        guard failClosed || bridge?.isConnected == true else {
             beginRecovery(TunnelFailure.bridgeDisconnected); return
         }
         readPending = true
@@ -233,6 +248,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             self.queue.async {
                 self.readPending = false
                 guard session == self.generation else { self.readPackets(); return }
+                if self.failClosed { self.readPackets(); return }
                 guard let bridge = self.bridge else { return }
                 do {
                     for packet in packets { try bridge.write(packet) }
@@ -244,6 +260,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func failTunnel(_ error: Error) {
         generation += 1
+        if activeNetwork?.effectiveStrictProtection == true {
+            // Keep the installed routes while this provider remains alive.
+            // No bridge and no DIRECT fallback. User may explicitly disconnect.
+            failClosed = true
+            recovering = true
+            reasserting = true
+            recoveryTask?.cancel()
+            recoveryTask = nil
+            stopBridge()
+            readPackets()
+            return
+        }
         stopEngine()
         cancelTunnelWithError(error)
     }
@@ -257,6 +285,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         recoveryTask?.cancel()
         recoveryTask = nil
         recovering = false
+        failClosed = false
         reasserting = false
         activeNetwork = nil
         activeProfile = nil
