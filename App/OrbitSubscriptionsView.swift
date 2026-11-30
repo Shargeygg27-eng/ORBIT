@@ -19,7 +19,7 @@ struct OrbitSubscriptionsView: View {
                     Button("Загрузить и проверить") { fetch(input, source: nil) }
                         .disabled(input.isEmpty || store.busy || !store.vaultAvailable)
                     Text("Ссылка и профили сохраняются в зашифрованном хранилище только после подтверждения. Перенаправления и частично неподдерживаемые списки отклоняются.").font(.caption)
-                }
+                }.orbitListRows()
                 if let p = preview {
                     Section("Предварительный просмотр") {
                         Text(p.source.title)
@@ -33,8 +33,8 @@ struct OrbitSubscriptionsView: View {
                         }.disabled(!offline || store.busy)
                         Button("Отмена") { preview = nil }
                         if !offline { Text("Для изменения списка отключите VPN.").font(.caption) }
-                    }
-                }.orbitListRows()
+                    }.orbitListRows()
+                }
                 Section("Мои подписки") {
                     ForEach(store.subscriptions) { source in
                         VStack(alignment: .leading, spacing: 8) {

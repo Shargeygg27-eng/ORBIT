@@ -88,7 +88,7 @@ struct OrbitNetworkSettingsView: View {
                     Button("Добавить правило") { draft.rules.append(.init()) }
                         .disabled(draft.rules.count >= 100)
                     Text("Первое совпадение определяет маршрут. По умолчанию PROXY. DIRECT отправляет совпавший трафик без прокси.").font(.caption).foregroundStyle(.secondary)
-                }
+                }.orbitListRows()
                 Section {
                     Button("Сохранить") {
                         if draft.rules.contains(where: { $0.enabled && $0.target == .direct }) { confirmDirect = true }

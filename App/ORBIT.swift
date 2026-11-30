@@ -145,7 +145,7 @@ struct Dashboard: View {
                                                 HStack(spacing: 8) {
                                                     VStack(alignment: .leading, spacing: 4) { Text(server.name).font(.system(size: 14, weight: .medium)).lineLimit(1); Text(server.stealthSurfConfigID != nil ? "StealthSurf" : server.subscription?.title ?? "Профиль").font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                                                     Spacer(minLength: 4)
-                                                    Text(server.probeSamples?.last?.delay.map { "\($0) мс" } ?? "—").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                                                    Text(server.probeSamples?.last.flatMap(\.delay).map { "\($0) мс" } ?? "—").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                                                     Image(systemName: store.selected == server.id ? "checkmark.circle.fill" : "chevron.right").font(.caption).foregroundStyle(appearance.theme.edge)
                                                 }.padding(.trailing, 12).frame(minHeight: 52).contentShape(Rectangle())
                                             }
@@ -230,7 +230,7 @@ struct Dashboard: View {
         #endif
         .fullScreenCover(item: $mapEditing) { server in
             NavigationStack {
-                Form {
+                List {
                     Picker("Страна", selection: $mapCountry) {
                         Text("Из флага в названии").tag("auto")
                         Text("Не показывать").tag("none")
@@ -254,7 +254,7 @@ struct Dashboard: View {
         .fullScreenCover(isPresented: $showNetworkSettings) { OrbitNetworkSettingsView() }
         .fullScreenCover(isPresented: $showImport, onDismiss: { if !subscriptionPrefill.isEmpty { showSubscriptions = true } }) {
             NavigationStack {
-                Form {
+                List {
                     TextEditor(text: $link).frame(minHeight: 100).textInputAutocapitalization(.never).autocorrectionDisabled()
                     OrbitQRImportButton(text: $link)
                     Button("Проверить и импортировать") {

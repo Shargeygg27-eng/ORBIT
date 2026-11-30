@@ -1,5 +1,5 @@
 name: Combined Xray core
-# Unified clear-glass UI redesign; existing pinned network frameworks unchanged.
+# Clear Glass: correct conditional subscription preview modifiers.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
