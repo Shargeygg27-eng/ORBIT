@@ -98,6 +98,8 @@ struct OrbitSecurityView: View {
                     if let date = audit.checkedAt { LabeledContent("Измерено", value: date.formatted(date: .omitted, time: .standard)) }
                     Button("Проверить внешние адреса") { auditRequest = UUID() }
                         .disabled(audit.running || auditContext == nil)
+                    if vpn.tunnelStatus?.hasDirectRules == true { Text("DIRECT включён: внешние сервисы могут увидеть прямой IP. Результат — наблюдение, не доказательство приватности.").font(.caption).foregroundStyle(.secondary) }
+                    if auditContext == nil { Text("Нет подтверждённого здорового туннеля. Причина IPC: " + vpn.ipcDetail).font(.caption).foregroundStyle(.secondary) }
                     if audit.running { Button("Отменить проверку") { auditRequest = nil; audit.invalidate() } }
                     Text("Запросы к ipify отправляются только по вашей команде. DNS leak-test и проверка при падении туннеля требуют отдельного стенда.").font(.caption)
                     if !audit.note.isEmpty { Text(audit.note).font(.caption) }

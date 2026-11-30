@@ -33,7 +33,7 @@ struct OrbitIntelligenceHealthView: View {
     private var external: Bool? {
         guard let info = status, let started = info.startedAt, let date = metrics.exitCheckedAt,
               (0...120).contains(max(now, Date()).timeIntervalSince(date)), date >= started,
-              !info.recovering, info.failoverCount == 0,
+              !info.recovering,
               info.lastRecovery.map({ date >= $0 }) ?? true else { return nil }
         return metrics.exitReachable
     }

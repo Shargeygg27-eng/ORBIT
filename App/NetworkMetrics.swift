@@ -33,6 +33,7 @@ import Combine
         exitCheckedAt = nil; exitReachable = nil
     }
     func refreshExit(whileConnected: @escaping () -> Bool) {
+        guard !ipChecking else { return }
         clearExit()
         guard whileConnected() else { return }
         let generation = exitGeneration
@@ -78,32 +79,32 @@ import Combine
         measurementSession = session
         defer { session.invalidateAndCancel(); if measurementSession === session { measurementSession = nil } }
         do {
-            let start = Date(); let (data, response) = try await session.data(from: URL(string: "https://api64.ipify.org?format=json")!)
+            let start = DispatchTime.now().uptimeNanoseconds; let (data, response) = try await session.data(from: URL(string: "https://api64.ipify.org?format=json")!)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200, let obj = try JSONSerialization.jsonObject(with: data) as? [String: String], let address = obj["ip"] else { throw URLError(.badServerResponse) }
             guard valid() else { return }
             guard OrbitExitGeo.addressBytes(address) != nil else { throw URLError(.badServerResponse) }
-            latency = "\(Int(Date().timeIntervalSince(start) * 1000)) ms"
+            latency = "\(Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)) ms"
         } catch { guard valid() else { return }; message = "HTTP-задержка не подтверждена" }
         var samples: [Double] = []
         for _ in 0..<3 {
             guard valid() else { return }
-            let start = Date()
+            let start = DispatchTime.now().uptimeNanoseconds
             do {
                 var request = URLRequest(url: URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!)
                 request.timeoutInterval = 5
                 let (_, response) = try await session.data(for: request)
                 guard valid() else { return }
-                if let http = response as? HTTPURLResponse, http.statusCode == 200 { samples.append(Date().timeIntervalSince(start) * 1000) }
+                if let http = response as? HTTPURLResponse, http.statusCode == 200 { samples.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000) }
             } catch {}
         }
         guard valid() else { return }
         httpSuccess = "\(samples.count)/3"
         if samples.count > 1 { httpVariation = String(format: "%.0f ms", (samples.max() ?? 0) - (samples.min() ?? 0)) }
         do {
-            let start = Date(); let (data, response) = try await session.data(from: URL(string: "https://speed.cloudflare.com/__down?bytes=5000000")!)
+            let start = DispatchTime.now().uptimeNanoseconds; let (data, response) = try await session.data(from: URL(string: "https://speed.cloudflare.com/__down?bytes=5000000")!)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty else { throw URLError(.badServerResponse) }
             guard valid() else { return }
-            speed = String(format: "%.1f Mbps", Double(data.count) * 8 / max(Date().timeIntervalSince(start), 0.001) / 1_000_000)
+            speed = String(format: "%.1f Mbps", Double(data.count) * 8 / max(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000_000, 0.001) / 1_000_000)
         } catch { guard valid() else { return }; message += " Тест загрузки не подтверждён" }
         guard valid() else { return }
         measuredAt = Date()

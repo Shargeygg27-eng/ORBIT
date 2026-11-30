@@ -39,6 +39,7 @@ struct Dashboard: View {
     @State private var memoryHistory: [Double] = []
     @State private var pingHistory: [Double] = []
     @State private var lastTelemetry: OrbitDashboardTelemetry?
+    @State private var lastConnectionStamp: OrbitConnectionStamp?
     @State private var thermalConstrained = ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
     @State private var trafficRate = 0.0
     @State private var uploadRate = 0.0
@@ -120,7 +121,7 @@ struct Dashboard: View {
     }
     private var homeTCPValue: String {
         guard connected || vpn.status == .reasserting else { return "—" }
-        guard let sample = dashboardSample else { return "…" }
+        guard let sample = dashboardSample else { return vpn.telemetryError.isEmpty ? "…" : "—" }
         if sample.recovering { return "…" }
         if let delay = sample.tcpMilliseconds { return String(delay) }
         return sample.tcpState == "unsupported" ? "—" : sample.tcpState == "timeout" ? "—" : "…"
@@ -136,7 +137,7 @@ struct Dashboard: View {
         }
     }
     private func recordTelemetry(_ sample: OrbitDashboardTelemetry?) {
-        guard let sample else { return }
+        guard let sample, sample != lastTelemetry else { return }
         if let last = lastTelemetry, last.session == sample.session {
             let dt = sample.sampledAt.timeIntervalSince(last.sampledAt)
             uploadRate = OrbitPerformancePolicy.rate(previous: last.sentBytes, current: sample.sentBytes, seconds: dt) ?? 0
@@ -270,7 +271,7 @@ struct Dashboard: View {
         }.foregroundStyle(.white).buttonStyle(OrbitTapStyle()).preferredColorScheme(.dark)
         .environment(\.orbitAppearance, appearance)
         .scrollIndicators(.hidden)
-        .task { try? await vpn.load(); handleShortcut() }
+        .task { do { try await vpn.load() } catch { vpn.errorMessage = "Не удалось загрузить конфигурацию VPN (код \((error as NSError).code))" }; handleShortcut() }
         .task(id: connected) {
             metrics.invalidateMeasurements()
             if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
@@ -285,11 +286,8 @@ struct Dashboard: View {
         }
         .task(id: homeStatusPolling ? pollSeconds : 0) {
             guard homeStatusPolling else { return }
-            var tick = 0
             while !Task.isCancelled && homeStatusPolling {
-                vpn.refreshDashboardTelemetry()
-                if tick % 3 == 0 { vpn.refreshTunnelStatus() }
-                tick += 1
+                vpn.refreshTelemetry()
                 do { try await Task.sleep(nanoseconds: UInt64(pollSeconds) * 1_000_000_000) } catch { break }
             }
         }
@@ -307,15 +305,11 @@ struct Dashboard: View {
         .onChange(of: vpn.tunnelStatus?.networkObservation?.episode) { _, _ in
             if vpn.status == .connected, let info = vpn.tunnelStatus { try? store.recordNetworkObservation(info) }
         }
-        .onChange(of: vpn.tunnelStatus?.activeProfileID) { _, _ in
-            metrics.invalidateMeasurements()
-            if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
-        }
-        .onChange(of: vpn.tunnelStatus?.recoveryCount) { old, new in
-            if let old, let new, old != new {
-                metrics.invalidateMeasurements(); metrics.clearExit()
-                if connected { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
-            }
+        .onChange(of: OrbitConnectionStamp(vpn.tunnelStatus)) { _, new in
+            guard let new, lastConnectionStamp != new else { return }
+            lastConnectionStamp = new
+            metrics.invalidateMeasurements(); metrics.clearExit()
+            if connected && !new.recovering { metrics.refreshExit(whileConnected: { vpn.status == .connected }) }
         }
         .onChange(of: vpn.errorMessage) { _, value in if !value.isEmpty { showVPNError = true } }
         .alert("Подключение", isPresented: $showVPNError) { Button("ОК", role: .cancel) {} } message: { Text(vpn.errorMessage) }
@@ -324,7 +318,7 @@ struct Dashboard: View {
             case .connected: history.record("VPN подключён"); vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus()
             case .connecting: history.record("Подключение")
             case .reasserting: history.record("Восстановление"); vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus()
-            case .disconnected: history.record("VPN отключён"); memoryHistory = []; pingHistory = []; lastTelemetry = nil; trafficRate = 0; uploadRate = 0; downloadRate = 0
+            case .disconnected: history.record("VPN отключён"); memoryHistory = []; pingHistory = []; lastTelemetry = nil; lastConnectionStamp = nil; trafficRate = 0; uploadRate = 0; downloadRate = 0
             default: break
             }
         }
@@ -688,10 +682,12 @@ struct Dashboard: View {
             diagnosticRow("Пакетный мост", vpn.tunnelStatus.map { $0.bridgeConnected ? "Работает" : "Не активен" } ?? "Не подтверждён", "network")
             diagnosticRow("Движок", vpn.tunnelStatus.map { $0.engineRunning ? ($0.activeEngine ?? "Работает") : "Не запущен" } ?? "Не подтверждён", "cpu")
             if !vpn.telemetryError.isEmpty { Text(vpn.telemetryError).font(.caption).foregroundStyle(.orange) }
-            if !vpn.statusTelemetryError.isEmpty { Text(vpn.statusTelemetryError).font(.caption).foregroundStyle(.orange) }
+            if !vpn.statusTelemetryError.isEmpty && vpn.statusTelemetryError != vpn.telemetryError { Text(vpn.statusTelemetryError).font(.caption).foregroundStyle(.orange) }
+            diagnosticRow("IPC", vpn.ipcDetail, "arrow.left.arrow.right")
+            if let error = dashboardSample?.memoryError { Text(error).font(.caption).foregroundStyle(.orange) }
             if let sample = dashboardSample { Text("Телеметрия: " + sample.sampledAt.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.secondary) }
             if let bytes = OrbitAppMemory.footprint() { diagnosticRow("Память приложения", String(format: "%.1f МБ", Double(bytes) / 1_000_000), "memorychip") }
-            Button { vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus() } label: { Label("Обновить диагностику", systemImage: "arrow.clockwise").frame(maxWidth: .infinity).padding(12).orbitControl(18) }
+            Button { vpn.refreshTelemetry() } label: { Label("Обновить диагностику", systemImage: "arrow.clockwise").frame(maxWidth: .infinity).padding(12).orbitControl(18) }
             diagnosticRow("Энергорежим", performanceConstrained ? "Экономия" : "Обычный", "battery.75")
             diagnosticRow("Memory Guardian", memoryGuardianLabel, "memorychip")
             if let interval = dashboardSample?.probeIntervalSeconds { diagnosticRow("Интервал TCP", "\(interval) сек", "timer") }
@@ -705,13 +701,15 @@ struct Dashboard: View {
             if let peak = dashboardSample?.peakBytes { Text("Пик замеров: " + String(format: "%.1f МБ", Double(peak) / 1_000_000)).font(.caption).foregroundStyle(.secondary) }
             Divider().opacity(0.2)
             telemetryMetric("TCP-ПИНГ", homeTCPValue, "мс", homeTCPNote, pingHistory, red)
+            diagnosticRow("HTTPS-задержка (не TCP)", metrics.latency, "timer")
+            Button { Task { await metrics.measure(whileConnected: { vpn.status == .connected }) } } label: { Label("Измерить HTTPS и скорость", systemImage: "gauge.with.dots.needle.67percent").frame(maxWidth: .infinity).padding(12).orbitControl(18) }.disabled(!connected || metrics.busy)
             Divider().opacity(0.2)
             if let sample = dashboardSample {
                 diagnosticRow("Отправлено", ByteCountFormatter.string(fromByteCount: Int64(clamping: sample.sentBytes), countStyle: .decimal), "arrow.up")
                 diagnosticRow("Получено", ByteCountFormatter.string(fromByteCount: Int64(clamping: sample.receivedBytes), countStyle: .decimal), "arrow.down")
                 diagnosticRow("Исходящая скорость", formatRate(uploadRate), "arrow.up")
                 diagnosticRow("Входящая скорость", formatRate(downloadRate), "arrow.down")
-            } else { Text("Подключите VPN для получения показателей").font(.caption).foregroundStyle(.secondary) }
+            } else { Text(active ? "Нет подтверждённых счётчиков туннеля" : "Подключите VPN для получения показателей").font(.caption).foregroundStyle(.secondary) }
             ShareLink(item: performanceReport) { Label("Поделиться диагностикой", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(12).orbitControl(18) }
             Text("Отчёт не включает IP, адреса серверов, ссылки, ключи API или UUID профилей.").font(.caption2).foregroundStyle(.secondary)
         }.padding(18).orbitPanel(23)
@@ -755,12 +753,14 @@ struct Dashboard: View {
         lines.append("TCP, мс: " + homeTCPValue)
         lines.append("Внешний ответ: " + reachabilityLabel)
         lines.append("Энергорежим: " + (performanceConstrained ? "Экономия" : "Обычный"))
-        lines.append("Исходящая скорость: " + formatRate(uploadRate))
-        lines.append("Входящая скорость: " + formatRate(downloadRate))
+        lines.append("Исходящая скорость: " + (sample == nil ? "—" : formatRate(uploadRate)))
+        lines.append("Входящая скорость: " + (sample == nil ? "—" : formatRate(downloadRate)))
         lines.append("Восстановления: " + recoveries)
         lines.append("Причина: " + (sample?.recoveryReason ?? "—"))
         lines.append("Запуск туннеля, мс: " + startup)
-        lines.append("IPC: " + vpn.telemetryError + " " + vpn.statusTelemetryError)
+        lines.append("IPC: " + vpn.ipcDetail)
+        lines.append("Ошибки: " + vpn.telemetryError + " " + vpn.statusTelemetryError)
+        lines.append("Память: " + (sample?.memoryError ?? "—"))
         return lines.joined(separator: "\n")
     }
     private func finishIntro() {
