@@ -33,7 +33,7 @@ struct OrbitClearSurface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.background {
             if settingsGlass || appearance.economy {
-                shape.fill(Color.white.opacity(reduceTransparency ? max(0.10, appearance.panelFill) : appearance.panelFill))
+                shape.fill(Color.white.opacity(reduceTransparency ? max(0.14, appearance.panelFill) : (settingsGlass ? max(0.07, appearance.panelFill) : appearance.panelFill)))
             } else {
                 shape.fill(.ultraThinMaterial)
             }
@@ -81,7 +81,7 @@ struct OrbitPageChrome: ViewModifier {
                         }.buttonStyle(OrbitTapStyle()).accessibilityLabel("Назад")
                         Spacer(minLength: 0)
                     }
-                }.padding(.horizontal, 10).frame(minHeight: 54).background(Color.black.opacity(0.84))
+                }.padding(.horizontal, 10).frame(minHeight: 54)
 
             }
             .environment(\.orbitSettingsGlass, true)
@@ -101,7 +101,7 @@ private struct OrbitControlSurface: ViewModifier {
     @Environment(\.orbitAppearance) private var appearance
     var radius: CGFloat
     @ViewBuilder func body(content: Content) -> some View {
-        if settingsGlass || appearance.economy {
+        if appearance.economy {
             content.orbitPanel(radius)
         } else if #available(iOS 26.0, *) {
             content.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: radius, style: .continuous))

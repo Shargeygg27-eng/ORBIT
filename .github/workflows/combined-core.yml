@@ -1,13 +1,13 @@
-name: ORBIT Event Horizon — Build 11
+name: ORBIT — Build 12
 # Event Horizon retry: remove obsolete duplicate Swift filename; all cache keys preserved.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
   push:
-    branches: [orbit-liquid-glass]
+    branches: [orbit-build12]
     paths: ['.github/workflows/combined-core.yml']
 concurrency:
-  group: orbit-liquid-glass-build
+  group: orbit-build12
   cancel-in-progress: true
 jobs:
   combined-and-build:

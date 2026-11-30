@@ -33,6 +33,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var dashboardProbeID = UUID()
     private var dashboardTCPState = "pending"
     private var dashboardTCPMilliseconds: Int?
+    private var dashboardProbeAt = Date.distantPast
     private var traffic = OrbitTunnelTrafficMeter()
     private var engineHealth: Bool = false
     private var engineHealthTime: UInt64 = 0
@@ -317,11 +318,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func startDashboardProbe(_ profile: String) {
         cancelDashboardProbe()
+        dashboardProbeAt = Date()
         guard let endpoint = OrbitTCPProbe.endpoint(profile) else { dashboardTCPState = "unsupported"; return }
+        dashboardProbeAt = Date()
         let token = dashboardProbeID
         // Only connect to the actual active VPN server endpoint; no HTTP payload or arbitrary host.
         dashboardProbeTask = Task { [weak self] in
-            let delay = await OrbitTCPProbe.measure(endpoint, timeout: 4)
+            var delays: [Int] = []
+            for _ in 0..<3 {
+                guard !Task.isCancelled else { return }
+                if let sample = await OrbitTCPProbe.measure(endpoint, timeout: 4) { delays.append(sample) }
+            }
+            let sorted = delays.sorted()
+            let delay = sorted.isEmpty ? nil : sorted[sorted.count / 2]
             guard !Task.isCancelled else { return }
             self?.queue.async { [weak self] in
                 guard let self, self.dashboardProbeID == token, self.activeNetwork != nil, !self.recovering, !self.failClosed else { return }
@@ -336,6 +345,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         queue.async {
             if messageData == OrbitDashboardTelemetry.request {
                 guard self.activeNetwork != nil else { completionHandler?(nil); return }
+                if !self.recovering, !self.failClosed, self.dashboardProbeTask == nil, Date().timeIntervalSince(self.dashboardProbeAt) >= 45, let profile = self.activeProfile { self.startDashboardProbe(profile) }
                 let bytes = self.sampleMemory()
                 let totals = self.traffic.snapshot()
                 let reading = OrbitDashboardTelemetry(session: self.sessionID, sampledAt: Date(), startedAt: self.startedAt, profileID: self.activeProfileID, recovering: self.recovering, memoryBytes: bytes, peakBytes: self.memoryPeak, probeID: self.dashboardProbeID, tcpState: self.dashboardTCPState, tcpMilliseconds: self.dashboardTCPMilliseconds, sentBytes: totals.0, receivedBytes: totals.1)

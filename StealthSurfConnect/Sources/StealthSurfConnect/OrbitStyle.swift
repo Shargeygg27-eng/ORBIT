@@ -36,7 +36,7 @@ struct OrbitGlass: ViewModifier {
  @AppStorage("orbit.studio.outlineWidth") private var outlineWidth = 0.5
  func body(content: Content) -> some View {
   let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-  return content.background(Color.white.opacity(reduceTransparency ? max(0.10, OrbitConnectPalette.fill(panelOpacity)) : OrbitConnectPalette.fill(panelOpacity)), in: shape)
+  return content.background(Color.white.opacity(reduceTransparency ? max(0.14, OrbitConnectPalette.fill(panelOpacity)) : max(0.07, OrbitConnectPalette.fill(panelOpacity))), in: shape)
    .overlay(shape.strokeBorder(Color.white.opacity(0.20),lineWidth:OrbitConnectPalette.width(outlineWidth)).allowsHitTesting(false))
    .contentShape(shape)
  }
@@ -67,12 +67,11 @@ struct OrbitConnectPage: ViewModifier {
    .toggleStyle(OrbitConnectSwitch()).toolbar(.hidden,for:.navigationBar)
    .safeAreaInset(edge:.top,spacing:0) {
     ZStack {
-     Text(title).font(.system(size:21,weight:.semibold)).multilineTextAlignment(.center).padding(.horizontal,52)
      HStack {
       Button { dismiss() } label: { Image(systemName:"chevron.left").font(.system(size:21,weight:.medium)).foregroundStyle(OrbitConnectPalette.accent(accentName)).frame(width:44,height:44) }.buttonStyle(OrbitConnectTap()).accessibilityLabel("Назад")
       Spacer(minLength:0)
      }
-    }.padding(.horizontal,10).frame(minHeight:54).background(Color.black.opacity(0.84))
+    }.padding(.horizontal,10).frame(minHeight:48)
    }
  }
 }

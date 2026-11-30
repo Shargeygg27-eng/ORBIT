@@ -71,6 +71,30 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         servers = next
         selected = next.first(where: { $0.stealthSurfConfigID == configID })?.id
     }
+    // Atomic API batch import. Preserve selection and never reconnect implicitly.
+    func syncStealthSurf(_ profiles: [(Int, String)]) throws -> Int {
+        var next = servers
+        var count = 0
+        var seen = Set<Int>()
+        for (configID, raw) in profiles {
+            guard configID > 0, !seen.contains(configID), let link = try? OrbitProfile.single(raw) else { continue }
+            seen.insert(configID)
+            if let index = next.firstIndex(where: { $0.stealthSurfConfigID == configID }) {
+                let previous = next[index]
+                if previous.link != link {
+                    next[index] = OrbitServer(id: previous.id, link: link, stealthSurfConfigID: configID, favorite: previous.favorite, customName: previous.customName, mapCountry: previous.mapCountry)
+                }
+            } else {
+                next.append(OrbitServer(link: link, stealthSurfConfigID: configID))
+            }
+            count += 1
+        }
+        guard count > 0 else { return 0 }
+        try persist(next)
+        servers = next
+        if selected == nil { selected = next.first?.id }
+        return count
+    }
     func recordProbe(id: UUID, testedLink: String, delay: Int?, network: String? = nil, transportRevision: String? = nil, method: String? = nil, unsupported: Bool? = nil) throws {
         guard let index = servers.firstIndex(where: { $0.id == id && $0.link == testedLink }) else { return }
         var next = servers

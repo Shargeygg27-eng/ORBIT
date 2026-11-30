@@ -79,6 +79,7 @@ struct Dashboard: View {
     @State private var adaptiveScope = OrbitAdaptiveView.Scope.all
     @State private var expandedLocations = false
     @State private var settingsRoute: String? = nil
+    @State private var settingsSearch = ""
     @State private var directConfigID: Int? = nil
     @State private var showVPNError = false
     private var selectedServer: OrbitServer? { store.servers.first { $0.id == store.selected } }
@@ -91,7 +92,7 @@ struct Dashboard: View {
     }
     private var dashboardSample: OrbitDashboardTelemetry? {
         guard [.connected, .reasserting].contains(vpn.status), let sample = vpn.dashboardTelemetry,
-              (0...8).contains(Date().timeIntervalSince(sample.sampledAt)) else { return nil }
+              (0...20).contains(Date().timeIntervalSince(sample.sampledAt)) else { return nil }
         return sample
     }
     private var homeTunnelMemory: String {
@@ -119,7 +120,7 @@ struct Dashboard: View {
     }
     private var homeTCPNote: String {
         guard active else { return "Нет соединения" }
-        guard let sample = dashboardSample, !sample.recovering else { return "Измерение…" }
+        guard let sample = dashboardSample, !sample.recovering else { return vpn.telemetryError.isEmpty ? "Измерение…" : "Нет телеметрии" }
         switch sample.tcpState {
         case "measured": return "Сервер доступен"
         case "timeout": return "Нет ответа TCP"
@@ -243,7 +244,10 @@ struct Dashboard: View {
                     VStack(spacing: 0) {
                         header(settingsRoute ?? "Настройки")
                         ScrollView {
-                            VStack(spacing: 14) { settingsContent }
+                            VStack(alignment: .leading, spacing: 14) {
+                                if settingsRoute == nil { HStack { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Поиск по настройкам", text: $settingsSearch) }.padding(14).orbitPanel(18) }
+                                settingsContent
+                            }
                                 .padding(.horizontal, inset).padding(.vertical, 16)
                                 .frame(maxWidth: 600)
                         }.frame(maxWidth: .infinity)
@@ -311,7 +315,11 @@ struct Dashboard: View {
         #if canImport(StealthSurfConnect)
         .fullScreenCover(isPresented: $showStealthSurf) {
             NavigationStack {
-                StealthSurfConsoleView(initialConfigID: directConfigID, onConnection: { snapshot in
+                StealthSurfConsoleView(initialConfigID: directConfigID, onSync: { snapshots in
+                    try await MainActor.run {
+                        try store.syncStealthSurf(snapshots.map { ($0.configID, $0.connectionURL) })
+                    }
+                }, onConnection: { snapshot in
                     try await MainActor.run {
                         try store.importStealthSurf(configID: snapshot.configID, link: snapshot.connectionURL)
                     }
@@ -582,11 +590,14 @@ struct Dashboard: View {
         #endif
         if selectedServer == nil { showImport = true } else { showTransport = true }
     }
-    private func settingsRow(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+    private func settingsRow(_ title: String, _ symbol: String, detail: String = "", action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 15) {
                 Image(systemName: symbol).font(.system(size: 21, weight: .light)).foregroundStyle(red).frame(width: 27)
-                Text(title).font(.system(size: 16)).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 16, weight: .medium)).multilineTextAlignment(.leading)
+                    if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
             }.padding(.horizontal, 19).padding(.vertical, 10).frame(minHeight: 51).contentShape(Rectangle())
@@ -626,31 +637,40 @@ struct Dashboard: View {
                 Link(destination: URL(string: "https://t.me/sharleeey")!) { Label("@sharleeey", systemImage: "paperplane").frame(maxWidth: .infinity).padding(12).orbitControl(22) }
             }.padding(18).orbitPanel(25)
         default:
+            if settingsSearch.isEmpty { sectionTitle("ПОДКЛЮЧЕНИЕ") }
             VStack(spacing: 0) {
-                settingsRow("Подписка", "square.stack") { settingsRoute = "Подписка" }
-                settingsRow("Маршрутизация", "arrow.triangle.branch") { openNetwork(.routing) }
-                settingsRow("Сеть и системные службы", "globe") { openNetwork(.network) }
-                settingsRow("Подключение", "power") { settingsRoute = "Подключение" }
-                settingsRow("Авторежим", "wand.and.stars") { openAdaptive(.auto) }
-                settingsRow("Автовыбор по сети", "wifi") { openAdaptive(.network) }
-            }.orbitPanel(25)
-            VStack(spacing: 0) { settingsRow("Движок", "cpu") { showEngine = true } }.orbitPanel(25)
+                if matchesSettings("Профили подписки серверы StealthSurf импорт") { settingsRow("Профили и подписки", "square.stack", detail: "Импорт, обновление и личный кабинет") { settingsRoute = "Подписка" } }
+                if matchesSettings("Движок ядро Xray Ferrum sing-box Mihomo") { settingsRow("Движок соединения", "cpu", detail: "Выбор ядра и проверка совместимости") { showEngine = true } }
+                if matchesSettings("Диагностика пинг память лаборатория") { settingsRow("Диагностика", "waveform.path.ecg", detail: "Туннель, задержка, память и трафик") { settingsRoute = "Laboratory" } }
+                if matchesSettings("Подключение MTU транспорт TLS восстановление") { settingsRow("Подключение", "power", detail: "Восстановление, MTU и транспорт") { settingsRoute = "Подключение" } }
+                if matchesSettings("Авторежим подбор серверов") { settingsRow("Автоподбор", "wand.and.stars", detail: "Выбор подходящего сервера") { openAdaptive(.auto) } }
+                if matchesSettings("Автовыбор сеть Wi-Fi LTE") { settingsRow("Автовыбор по сети", "wifi", detail: "Подбор с учётом типа сети") { openAdaptive(.network) } }
+            }.orbitPanel(22)
+            if settingsSearch.isEmpty { sectionTitle("СЕТЬ И ЗАЩИТА") }
             VStack(spacing: 0) {
-                settingsRow("Защита", "lock") { showSecurity = true }
-                settingsRow("ORBIT Studio", "paintpalette") { showStudio = true }
-                settingsRow("Laboratory", "waveform.path.ecg") { settingsRoute = "Laboratory" }
-                settingsRow("Другое", "ellipsis.circle") { settingsRoute = "Другое" }
-            }.orbitPanel(25)
+                if matchesSettings("ORBIT SHIELD безопасность защита") { settingsRow("ORBIT SHIELD", "lock.shield", detail: "Защита соединения и проверка утечек") { showSecurity = true } }
+                if matchesSettings("Маршрутизация правила GeoIP GeoSite") { settingsRow("Маршрутизация", "arrow.triangle.branch", detail: "Правила направления трафика") { openNetwork(.routing) } }
+                if matchesSettings("Сеть DNS системные службы") { settingsRow("Сеть и DNS", "globe", detail: "Разрешение адресов и сетевые службы") { openNetwork(.network) } }
+            }.orbitPanel(22)
+            if settingsSearch.isEmpty { sectionTitle("ПРИЛОЖЕНИЕ") }
             VStack(spacing: 0) {
-                settingsRow("ORBIT Intelligence", "sparkles") { showIntelligence = true }
-                settingsRow("Предложить идею", "lightbulb") { settingsRoute = "Предложить идею" }
-            }.orbitPanel(25)
+                if matchesSettings("ORBIT Studio интерфейс оформление анимации") { settingsRow("ORBIT Studio", "paintpalette", detail: "Оформление, эффекты и энергосбережение") { showStudio = true } }
+                if matchesSettings("ORBIT Intelligence помощник") { settingsRow("ORBIT Intelligence", "sparkles", detail: "Инструменты анализа профилей") { showIntelligence = true } }
+                if matchesSettings("Другое версия о приложении история") { settingsRow("О приложении", "info.circle", detail: "Версия, история и поддержка") { settingsRoute = "Другое" } }
+                if matchesSettings("Предложить идею обратная связь") { settingsRow("Предложить идею", "lightbulb", detail: "Связаться с разработчиком") { settingsRoute = "Предложить идею" } }
+            }.orbitPanel(22)
         }
     }
+    private func matchesSettings(_ text: String) -> Bool { settingsSearch.isEmpty || text.localizedCaseInsensitiveContains(settingsSearch) }
     private var laboratoryContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Состояние туннеля").font(.title2.weight(.semibold))
             Text("Фактические данные расширения · обновление каждые 3 сек").font(.caption).foregroundStyle(.secondary)
+            diagnosticRow("Статус iOS", vpn.label, "checkmark.shield")
+            diagnosticRow("Пакетный мост", vpn.tunnelStatus.map { $0.bridgeConnected ? "Работает" : "Не активен" } ?? "Не подтверждён", "network")
+            diagnosticRow("Движок", vpn.tunnelStatus.map { $0.engineRunning ? ($0.activeEngine ?? "Работает") : "Не запущен" } ?? "Не подтверждён", "cpu")
+            if !vpn.telemetryError.isEmpty { Text(vpn.telemetryError).font(.caption).foregroundStyle(.orange) }
+            Button { vpn.refreshDashboardTelemetry(); vpn.refreshTunnelStatus() } label: { Label("Обновить диагностику", systemImage: "arrow.clockwise").frame(maxWidth: .infinity).padding(12).orbitControl(18) }
             telemetryMetric("ПАМЯТЬ", homeTunnelMemory, "МБ", "Физическая память процесса", memoryHistory, red)
             OrbitTelemetryGraph(samples: memoryHistory, color: red).frame(height: 85)
             if let peak = dashboardSample?.peakBytes { Text("Пик замеров: " + String(format: "%.1f МБ", Double(peak) / 1_000_000)).font(.caption).foregroundStyle(.secondary) }

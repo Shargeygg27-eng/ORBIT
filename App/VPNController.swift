@@ -12,6 +12,7 @@ import Combine
     @Published private(set) var geoMessage = ""
     @Published private(set) var dashboardTelemetry: OrbitDashboardTelemetry?
     @Published private(set) var dashboardChecking = false
+    @Published private(set) var telemetryError = ""
     private var dashboardRequest = UUID()
     private var statusRequest = UUID()
     private var toggling = false
@@ -35,6 +36,9 @@ import Combine
         manager = managers.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID } ?? NETunnelProviderManager()
         status = manager?.connection.status ?? .invalid
         systemStrictConfigured = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks
+        observeConnection()
+    }
+    private func observeConnection() {
         if let observer = observer { NotificationCenter.default.removeObserver(observer) }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: manager?.connection, queue: .main) { [weak self] _ in
             Task { @MainActor in
@@ -42,7 +46,7 @@ import Combine
                 self?.checkGeoSchedule()
                 if let self, ![.connected, .reasserting].contains(self.status) {
                     self.statusRequest = UUID(); self.checkingStatus = false; self.tunnelStatus = nil
-                    self.dashboardRequest = UUID(); self.dashboardChecking = false; self.dashboardTelemetry = nil
+                    self.dashboardRequest = UUID(); self.dashboardChecking = false; self.dashboardTelemetry = nil; self.telemetryError = ""
                 }
             }
         }
@@ -76,6 +80,7 @@ import Combine
             manager.isEnabled = true
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
+            observeConnection()
             guard let session = manager.connection as? NETunnelProviderSession else { throw NSError(domain: "ORBIT", code: 3) }
             guard let persisted = manager.protocolConfiguration as? NETunnelProviderProtocol,
                   persisted.includeAllNetworks == network.effectiveStrictProtection,
@@ -142,7 +147,7 @@ import Combine
             }
         } catch { checkingStatus = false; tunnelStatus = nil }
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
             guard let self, self.statusRequest == requestID, self.checkingStatus else { return }
             self.checkingStatus = false
             self.tunnelStatus = nil
@@ -159,15 +164,18 @@ import Combine
                 Task { @MainActor in
                     guard let self, self.dashboardRequest == id, self.dashboardChecking else { return }
                     self.dashboardChecking = false
-                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current), let data else { return }
-                    if let sample = try? JSONDecoder().decode(OrbitDashboardTelemetry.self, from: data) { self.dashboardTelemetry = sample }
+                    guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current) else { return }
+                    guard let data else { self.telemetryError = "Расширение вернуло пустой ответ"; return }
+                    do { self.dashboardTelemetry = try JSONDecoder().decode(OrbitDashboardTelemetry.self, from: data); self.telemetryError = "" }
+                    catch { self.telemetryError = "Несовместимый формат телеметрии" }
                 }
             }
-        } catch { dashboardChecking = false }
+        } catch { dashboardChecking = false; telemetryError = "Не удалось отправить запрос расширению" }
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_800_000_000)
-            guard let self, self.dashboardRequest == id else { return }
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard let self, self.dashboardRequest == id, self.dashboardChecking else { return }
             self.dashboardChecking = false
+            self.telemetryError = "Расширение не ответило за 8 секунд"
         }
     }
     var label: String {
