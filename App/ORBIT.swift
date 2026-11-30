@@ -21,6 +21,9 @@ struct Dashboard: View {
     @State private var showTransport = false
     @State private var showEngine = false
     @State private var showStudio = false
+    @State private var showIntelligence = false
+    @State private var showSubscriptions = false
+    @State private var serverSearch = ""
     @AppStorage(OrbitAppearance.themeKey) private var themeName = OrbitTheme.darkViolet.rawValue
     @AppStorage(OrbitAppearance.glowKey) private var glow = 0.65
     @AppStorage(OrbitAppearance.starsKey) private var stars = true
@@ -85,6 +88,7 @@ struct Dashboard: View {
                                         }.padding(.horizontal, 18).frame(height: 76).orbitGlass()
                                     }
                                 }
+                                Button { showIntelligence = true } label: { Label("ORBIT Intelligence", systemImage: "sparkles").font(.caption).padding(10).orbitGlass() }
                                 if !vpn.errorMessage.isEmpty { Text(vpn.errorMessage == "Import a VLESS or VMess link first" ? "Добавьте подписку в разделе «Серверы»" : vpn.errorMessage).font(.caption2).lineLimit(1).foregroundStyle(.secondary) }
 
                             }.frame(maxHeight: .infinity, alignment: .top)
@@ -92,14 +96,18 @@ struct Dashboard: View {
                         ScrollView {
                             VStack(spacing: 12) {
                                 Text("Серверы").font(.title2.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                                TextField("Поиск сервера", text: $serverSearch).padding(12).orbitGlass()
+                                Button { showSubscriptions = true } label: { Label("Управление подписками", systemImage: "list.bullet.rectangle").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 Button { showAdaptive = true } label: { Label("ORBIT Adaptive", systemImage: "waveform.path.ecg").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 Button { showImport = true } label: { Label("Добавить подписку", systemImage: "plus.circle").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 #if canImport(StealthSurfConnect)
                                 Button { showStealthSurf = true } label: { Label("StealthSurf", systemImage: "network").frame(maxWidth: .infinity).padding().orbitGlass() }
                                 #endif
-                                ForEach(store.servers) { server in
+                                ForEach(store.servers.filter { serverSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(serverSearch) }.sorted { ($0.favorite == true ? 0 : 1) < ($1.favorite == true ? 0 : 1) }) { server in
                                     Button { store.selected = server.id; tab = 0 } label: {
                                         HStack { Image(systemName: "server.rack"); Text(server.name); Spacer(); if store.selected == server.id { Image(systemName: "checkmark.circle.fill") } }.padding().orbitGlass()
+                                    }.contextMenu {
+                                        Button(server.favorite == true ? "Убрать из избранного" : "В избранное") { try? store.updateProfile(server.id, favorite: server.favorite != true) }
                                     }
                                 }
                             }
@@ -147,6 +155,8 @@ struct Dashboard: View {
             }
         }
         #endif
+        .sheet(isPresented: $showIntelligence) { OrbitIntelligenceView(store: store, vpn: vpn, metrics: metrics, adaptive: adaptive) }
+        .sheet(isPresented: $showSubscriptions) { OrbitSubscriptionsView(store: store, vpn: vpn) }
         .sheet(isPresented: $showStudio) { OrbitStudioView() }
         .sheet(isPresented: $showEngine) { OrbitEngineView(vpn: vpn) }
         .sheet(isPresented: $showTransport) { OrbitTransportView(store: store, vpn: vpn) }

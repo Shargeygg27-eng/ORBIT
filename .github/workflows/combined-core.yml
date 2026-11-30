@@ -163,6 +163,8 @@ jobs:
           "$RUNNER_TEMP/failover-checks"
           swiftc Shared/OrbitProfile.swift Shared/OrbitTransportOptions.swift CoreBuild/TransportChecks.swift -o "$RUNNER_TEMP/transport-checks"
           "$RUNNER_TEMP/transport-checks"
+          swiftc Shared/OrbitProfile.swift Shared/OrbitAssistantSubscription.swift CoreBuild/AssistantSubscriptionChecks.swift -o "$RUNNER_TEMP/assistant-checks"
+          "$RUNNER_TEMP/assistant-checks"
       - name: Generate project and resolve packages
         working-directory: orbit-app
         run: |

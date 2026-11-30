@@ -6,7 +6,11 @@ struct OrbitServer: Codable, Identifiable, Hashable {
     let link: String
     var stealthSurfConfigID: Int? = nil
     var probeSamples: [OrbitProbeSample]? = nil
+    var subscription: OrbitSubscriptionSource? = nil
+    var favorite: Bool? = nil
+    var customName: String? = nil
     var name: String {
+        if let customName, !customName.isEmpty { return customName }
         if let fragment = URLComponents(string: link)?.fragment, !fragment.isEmpty { return fragment }
         if link.hasPrefix("vmess://"), let data = ServerStore.decode64(String(link.dropFirst(8))), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return obj["ps"] as? String ?? obj["add"] as? String ?? "VMess" }
         if link.hasPrefix("{"), let root = try? JSONSerialization.jsonObject(with: Data(link.utf8)) as? [String: Any], let outbound = (root["outbounds"] as? [[String: Any]])?.first { return outbound["tag"] as? String ?? outbound["protocol"] as? String ?? "JSON" }
@@ -47,7 +51,7 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         var next = servers
         if let index = next.firstIndex(where: { $0.stealthSurfConfigID == configID }) {
             let previous = next[index]
-            next[index] = OrbitServer(id: previous.id, link: link, stealthSurfConfigID: configID, probeSamples: previous.link == link ? previous.probeSamples : nil)
+            next[index] = OrbitServer(id: previous.id, link: link, stealthSurfConfigID: configID, probeSamples: previous.link == link ? previous.probeSamples : nil, favorite: previous.favorite, customName: previous.customName)
         } else {
             next.append(OrbitServer(link: link, stealthSurfConfigID: configID))
         }
@@ -78,6 +82,48 @@ struct OrbitServer: Codable, Identifiable, Hashable {
         var links: Set<String> = [current.link]
         let candidates = ranked(mode: mode, network: network).filter { $0.id != selected && links.insert($0.link).inserted }
         return OrbitFailoverPlan(primaryID: selected, alternatives: candidates.prefix(2).map { .init(id: $0.id, link: $0.link) })
+    }
+    var subscriptions: [OrbitSubscriptionSource] {
+        var seen = Set<UUID>()
+        return servers.compactMap(\.subscription).filter { seen.insert($0.id).inserted }
+    }
+    func previewSubscription(url: String, source: OrbitSubscriptionSource? = nil) async throws -> OrbitSubscriptionPreview {
+        guard vaultAvailable, !busy else { throw OrbitVault.Failure.key }
+        busy = true; defer { busy = false }
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validated = try OrbitSubscriptionRules.url(trimmed)
+        let old = source.map { item in servers.filter { $0.subscription?.id == item.id }.map(\.link) } ?? []
+        if source == nil, subscriptions.contains(where: { $0.url == trimmed }) { throw OrbitProfile.Failure.invalid }
+        let links = try await OrbitSubscriptionDownload.fetch(trimmed)
+        return OrbitSubscriptionPreview(source: source ?? .init(id: UUID(), url: trimmed, title: validated.host ?? "Подписка", updatedAt: Date()), oldLinks: old, links: links)
+    }
+    func applySubscription(_ preview: OrbitSubscriptionPreview) throws {
+        guard !busy, vaultAvailable else { throw OrbitVault.Failure.key }
+        let existing = servers.filter { $0.subscription?.id == preview.source.id }
+        guard existing.map(\.link) == preview.oldLinks,
+              !subscriptions.contains(where: { $0.id != preview.source.id && $0.url == preview.source.url }) else { throw OrbitProfile.Failure.invalid }
+        var source = preview.source; source.updatedAt = Date()
+        var next = servers.filter { $0.subscription?.id != source.id }
+        for link in preview.links {
+            var server = existing.first(where: { $0.link == link }) ?? OrbitServer(link: link)
+            server.subscription = source
+            next.append(server)
+        }
+        try persist(next)
+        servers = next
+        if selected == nil || !next.contains(where: { $0.id == selected }) { selected = next.first?.id }
+    }
+    func removeSubscription(_ id: UUID) throws {
+        let next = servers.filter { $0.subscription?.id != id }
+        try persist(next); servers = next
+        if !next.contains(where: { $0.id == selected }) { selected = next.first?.id }
+    }
+    func updateProfile(_ id: UUID, favorite: Bool? = nil, name: String? = nil) throws {
+        guard let i = servers.firstIndex(where: { $0.id == id }) else { return }
+        var next = servers
+        if let favorite { next[i].favorite = favorite }
+        if let name { next[i].customName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)) }
+        try persist(next); servers = next
     }
     func add(_ input: String) async {
         guard !busy, vaultAvailable else { return }
