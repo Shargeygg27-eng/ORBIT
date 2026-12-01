@@ -38,6 +38,19 @@ import Foundation
         precondition(OrbitTCPProbe.endpoint("vless://test@example.org:443?type=tcp")?.port == 443)
         precondition(OrbitTCPProbe.endpoint("hy2://test@example.org:443") == nil)
         precondition(OrbitTCPProbe.endpoint("vless://test@example.org:443?type=quic") == nil)
-        print("Telemetry protocol, reply cache, identity, freshness and endpoint checks passed")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let file = OrbitSharedTelemetry(url:root.appendingPathComponent("snapshot.json"),session:session)
+        let valid = OrbitTelemetryEnvelope(identity:identity,code:"ready",status:decoded.status,dashboard:dashboard)
+        try JSONEncoder().encode(valid).write(to:file.url)
+        precondition(file.read(build:"18",provider:"test.tunnel",now:now) != nil)
+        precondition(file.read(build:"19",provider:"test.tunnel",now:now) == nil)
+        precondition(file.read(build:"18",provider:"test.tunnel",now:now.addingTimeInterval(21)) == nil)
+        let wrong = OrbitSharedTelemetry(url:file.url,session:UUID())
+        precondition(wrong.read(build:"18",provider:"test.tunnel",now:now) == nil)
+        file.clear()
+        precondition(file.read(build:"18",provider:"test.tunnel",now:now) == nil)
+        print("Telemetry protocol, reply cache, identity, freshness, endpoint and shared-file checks passed")
     }
 }

@@ -18,6 +18,9 @@ import Combine
     private var telemetryRequest = UUID()
     private var helloRequest = UUID()
     private var helloChecking = false
+    private var echoChecking = false
+    private var echoRequest = UUID()
+    private var lastEcho = Date.distantPast
     private var lastTelemetryRequest = Date.distantPast
     private var lastRebind = Date.distantPast
     private var rebinding = false
@@ -121,6 +124,7 @@ import Combine
     }
     private func invalidateTelemetry() {
         telemetryRequest = UUID(); helloRequest = UUID(); helloChecking = false
+        echoRequest = UUID(); echoChecking = false; lastEcho = .distantPast; echoDetail = "Не проверено"
         checkingStatus = false; dashboardChecking = false; tunnelStatus = nil; dashboardTelemetry = nil
         lastTelemetryRequest = .distantPast
     }
@@ -230,7 +234,7 @@ import Combine
     func refreshTunnelStatus() { refreshTelemetry() }
     func refreshDashboardTelemetry() { refreshTelemetry() }
     func refreshTelemetry() {
-        guard !rebinding else { return }
+        guard !rebinding, !resetting, !helloChecking, !echoChecking else { return }
         guard let session = manager?.connection as? NETunnelProviderSession,
               [.connected, .reasserting].contains(session.status) else {
             invalidateTelemetry(); return
@@ -250,7 +254,6 @@ import Combine
                         self.telemetryFailure("IPC: пустой ответ", detail: "snapshot: nil")
                         self.nilReplies += 1
                         self.probeIPC()
-                        if self.nilReplies >= 2 { self.rebindActiveManager() }
                         return
                     }
                     do {
@@ -288,7 +291,8 @@ import Combine
             self.checkingStatus = false; self.dashboardChecking = false
             if self.useSharedTelemetry() { return }
             self.telemetryFailure("Расширение не ответило за 8 секунд", detail: "snapshot timeout")
-            self.probeIPC(); self.rebindActiveManager()
+            self.nilReplies += 1
+            self.probeIPC()
         }
     }
     private func useSharedTelemetry() -> Bool {
@@ -300,10 +304,26 @@ import Combine
         return true
     }
     private func binaryEcho() {
-        guard let session = manager?.connection as? NETunnelProviderSession, [.connected,.reasserting].contains(session.status) else { return }
+        guard !echoChecking, Date().timeIntervalSince(lastEcho) >= 10,
+              let session = manager?.connection as? NETunnelProviderSession, [.connected,.reasserting].contains(session.status) else {
+            if nilReplies >= 2 { rebindActiveManager() }; return
+        }
+        let token = UUID(); echoRequest = token; echoChecking = true; lastEcho = Date()
+        echoDetail = "ECHO: запрос…"
         do { try session.sendProviderMessage(OrbitTelemetryEnvelope.echo) { [weak self] data in
-            Task { @MainActor in self?.echoDetail = data == OrbitTelemetryEnvelope.echoResponse ? "ECHO: ответ получен" : data == nil ? "ECHO: nil" : "ECHO: другой ответ" }
-        } } catch { echoDetail = "ECHO send: " + String((error as NSError).code) }
+            Task { @MainActor in
+                guard let self, self.echoChecking, self.echoRequest == token else { return }
+                self.echoChecking = false
+                self.echoDetail = data == OrbitTelemetryEnvelope.echoResponse ? "ECHO: ответ получен" : data == nil ? "ECHO: nil" : "ECHO: другой ответ"
+                if self.nilReplies >= 2 { self.rebindActiveManager() }
+            }
+        } } catch { echoChecking = false; echoDetail = "ECHO send: " + String((error as NSError).code); if nilReplies >= 2 { rebindActiveManager() } }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds:5_000_000_000)
+            guard let self, self.echoChecking, self.echoRequest == token else { return }
+            self.echoChecking = false; self.echoDetail = "ECHO: timeout"
+            if self.nilReplies >= 2 { self.rebindActiveManager() }
+        }
     }
     private func telemetryFailure(_ text: String, detail: String) {
         tunnelStatus = nil; dashboardTelemetry = nil
@@ -313,7 +333,6 @@ import Combine
         guard !helloChecking, let session = manager?.connection as? NETunnelProviderSession,
               [.connected, .reasserting].contains(session.status) else { return }
         let id = UUID(); helloRequest = id; helloChecking = true
-        binaryEcho()
         do {
             try session.sendProviderMessage(OrbitTelemetryEnvelope.hello) { [weak self] data in
                 Task { @MainActor in
@@ -325,21 +344,24 @@ import Combine
                         self.ipcDetail = reply.matches(build: build, provider: provider)
                             ? "HELLO: доставлено · Build " + reply.build : "HELLO: версия / идентификатор не совпадает"
                     } else { self.ipcDetail = data == nil ? "HELLO: пустой ответ iOS" : "HELLO: неизвестный формат" }
+                    self.binaryEcho()
                 }
             }
         } catch {
             helloChecking = false
             let e = error as NSError
             ipcDetail = "HELLO: " + e.domain + " / " + String(e.code)
+            binaryEcho()
         }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard let self, self.helloRequest == id, self.helloChecking else { return }
             self.helloChecking = false; self.ipcDetail = "HELLO: тайм-аут"
+            self.binaryEcho()
         }
     }
     private func rebindActiveManager() {
-        guard !rebinding, !toggling, !resetting, Date().timeIntervalSince(lastRebind) >= 20 else { return }
+        guard !rebinding, !toggling, !resetting, !helloChecking, !echoChecking, Date().timeIntervalSince(lastRebind) >= 20 else { return }
         lastRebind = Date(); rebinding = true
         Task { @MainActor [weak self] in
             guard let self else { return }

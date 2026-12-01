@@ -280,7 +280,7 @@ jobs:
       - name: Test telemetry protocol and endpoint parsing
         working-directory: orbit-app
         run: |
-          swiftc Shared/OrbitProfile.swift Shared/OrbitTransportOptions.swift Shared/OrbitNetworkSettings.swift Shared/OrbitNetworkObservation.swift Shared/OrbitPerformancePolicy.swift Shared/OrbitTunnelStatus.swift Shared/OrbitTCPProbe.swift Tunnel/OrbitTelemetryCache.swift CoreBuild/TelemetryChecks.swift -o "$RUNNER_TEMP/telemetry-checks"
+          swiftc Shared/OrbitProfile.swift Shared/OrbitTransportOptions.swift Shared/OrbitNetworkSettings.swift Shared/OrbitNetworkObservation.swift Shared/OrbitPerformancePolicy.swift Shared/OrbitTunnelStatus.swift Shared/OrbitSharedTelemetry.swift Shared/OrbitTCPProbe.swift Tunnel/OrbitTelemetryCache.swift CoreBuild/TelemetryChecks.swift -o "$RUNNER_TEMP/telemetry-checks"
           "$RUNNER_TEMP/telemetry-checks"
       - name: Test signing signature parser
         working-directory: orbit-app
