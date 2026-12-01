@@ -2,6 +2,7 @@ import Foundation
 import NetworkExtension
 import Darwin
 import Network
+import os
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let queue = DispatchQueue(label: "com.orbitvpn.tunnel.lifecycle")
@@ -34,6 +35,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var memoryError: String?
     private var telemetryTimer: DispatchSourceTimer?
     private let telemetryCache = OrbitTelemetryCache()
+    private let ipcLog = Logger(subsystem:"com.orbitvpn.tunnel",category:"IPC")
+    private var sharedTelemetry: OrbitSharedTelemetry?
     private var engineVersion: String?
     private var lastTelemetrySample = Date.distantPast
     private var recoveryReason: String?
@@ -73,6 +76,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         let startupClock = DispatchTime.now().uptimeNanoseconds
+        let sharedGroup = options?[OrbitSharedTelemetry.groupOption] as? String
+        let sharedSession = (options?[OrbitSharedTelemetry.sessionOption] as? String).flatMap(UUID.init(uuidString:))
         guard let profile = options?["serverLink"] as? String,
               !profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             completionHandler(TunnelFailure.missingProfile)
@@ -100,6 +105,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 }
             }
             self.telemetryCache.invalidate(code: "starting")
+            self.sharedTelemetry?.clear(); self.sharedTelemetry = nil
+            if let group = sharedGroup, let token = sharedSession, let bundle = Bundle.main.bundleIdentifier,
+               group.hasPrefix("group."), bundle.hasPrefix(String(group.dropFirst(6)) + "."),
+               OrbitSigningAudit.read(executable:Bundle.main.executableURL).groups.contains(group) {
+                self.sharedTelemetry = OrbitSharedTelemetry.open(group:group,session:token)
+            }
+            self.ipcLog.notice("startTunnel reached")
             OrbitGeoStore.shared.activate()
             self.failClosed = false
             self.memoryPeak = nil
@@ -136,7 +148,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                         self.activeNetwork = network
                         self.startedAt = Date()
                         _ = self.sampleMemory()
-                        self.sessionID = UUID()
+                        self.sessionID = self.sharedTelemetry?.session ?? UUID()
                         self.recoveryCount = 0
                         self.lastRecovery = nil
                         self.recovery.reset()
@@ -299,6 +311,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         reasserting = true
         cancelDashboardProbe()
         telemetryCache.invalidate(code: "recovering")
+        sharedTelemetry?.clear()
         healthySince = nil
         generation += 1
         stopBridge()
@@ -399,7 +412,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         lastTelemetrySample = now
         let bytes = sampleMemory()
         let interval = OrbitPerformancePolicy.probeSeconds(constrained: constrained, memory: memoryState)
-        if telemetryCache.recentlyRequested, !recovering, !failClosed, pathAvailable, dashboardProbeTask == nil,
+        if (telemetryCache.recentlyRequested || sharedTelemetry != nil), !recovering, !failClosed, pathAvailable, dashboardProbeTask == nil,
            now.timeIntervalSince(dashboardProbeAt) >= Double(interval), let profile = activeProfile {
             startDashboardProbe(profile)
         }
@@ -452,6 +465,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
 
         telemetryCache.publish(status: status, dashboard: reading)
+        if let file = sharedTelemetry, let data = try? JSONEncoder().encode(OrbitTelemetryEnvelope(identity:.current,code:"ready",status:status,dashboard:reading)) { file.write(data) }
     }
 
     private func startTelemetryTimer() {
@@ -460,7 +474,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         timer.schedule(deadline: .now() + .seconds(3), repeating: .seconds(3), leeway: .milliseconds(500))
         timer.setEventHandler { [weak self] in
             guard let self, self.activeNetwork != nil else { return }
-            let interval: TimeInterval = self.telemetryCache.recentlyRequested && !self.constrained ? 3 : 9
+            let interval: TimeInterval = (self.telemetryCache.recentlyRequested || self.sharedTelemetry != nil) && !self.constrained ? 3 : 9
             if Date().timeIntervalSince(self.lastTelemetrySample) >= interval - 0.5 { self.publishTelemetry() }
         }
         telemetryTimer = timer
@@ -468,6 +482,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)? = nil) {
+        if messageData == OrbitTelemetryEnvelope.echo { ipcLog.notice("binary echo received"); completionHandler?(OrbitTelemetryEnvelope.echoResponse); return }
+        if messageData == OrbitTelemetryEnvelope.hello { ipcLog.notice("HELLO received") }
         if messageData.starts(with: OrbitGeoCommand.prefix) {
             queue.async {
                 guard self.activeNetwork != nil, !self.recovering, !self.failClosed else { completionHandler?(Data([0])); return }
@@ -556,6 +572,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func stopEngine() {
         telemetryTimer?.cancel(); telemetryTimer = nil
         telemetryCache.invalidate(code: "inactive")
+        sharedTelemetry?.clear(); sharedTelemetry = nil
         cancelDashboardProbe()
         watchdog?.cancel()
         watchdog = nil

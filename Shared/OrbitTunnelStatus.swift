@@ -83,6 +83,8 @@ struct OrbitIPCIdentity: Codable, Equatable {
 struct OrbitTelemetryEnvelope: Codable {
     static let request = Data("orbit.snapshot.v2".utf8)
     static let hello = Data("orbit.hello.v2".utf8)
+    static let echo = Data([0x4f])
+    static let echoResponse = Data([0x52])
     let identity: OrbitIPCIdentity
     let code: String
     let status: OrbitTunnelStatus?

@@ -26,6 +26,14 @@ import Combine
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
     private var cachedProviderID: String?
+    private var sharedTelemetry: OrbitSharedTelemetry?
+    private var compatibleGroup: String?
+    @Published private(set) var signingReport = "Не проверено"
+    @Published private(set) var managerReport = "Не проверено"
+    @Published private(set) var echoDetail = "Не проверено"
+    @Published private(set) var resetMessage = ""
+    @Published private(set) var inspecting = false
+    @Published private(set) var resetting = false
     private func providerIdentifier() throws -> String {
         if let cachedProviderID { return cachedProviderID }
         let directory = Bundle.main.builtInPlugInsURL
@@ -40,6 +48,62 @@ import Combine
         cachedProviderID = identifier
         return identifier
     }
+    private func providerBundle() -> Bundle? {
+        guard let directory = Bundle.main.builtInPlugInsURL, let provider = try? providerIdentifier() else { return nil }
+        return ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []).compactMap { Bundle(url:$0) }.first { $0.bundleIdentifier == provider }
+    }
+    func inspectInstallation() async {
+        guard !inspecting else { return }
+        inspecting = true; defer { inspecting = false }
+        let app = Bundle.main
+        let ext = providerBundle()
+        let appID = app.bundleIdentifier ?? "unknown"
+        let extID = ext?.bundleIdentifier ?? "unknown"
+        let aURL = app.executableURL, eURL = ext?.executableURL
+        let group = OrbitSharedTelemetry.groupName(appID:appID)
+        let result = await Task.detached(priority:.utility) { () -> (String, Bool) in
+            let a = OrbitSigningAudit.read(executable:aURL), e = OrbitSigningAudit.read(executable:eURL)
+            let teams = a.teamID.flatMap { first in e.teamID.map { first == $0 } }
+            let prefix = a.applicationID.flatMap { first in e.applicationID.map { first.split(separator:".",maxSplits:1).first == $0.split(separator:".",maxSplits:1).first } }
+            let eligible = a.groups.contains(group) && e.groups.contains(group)
+            let report = "App " + a.summary(bundle:appID) + "\nExtension " + e.summary(bundle:extID)
+                + "\nTeam match: " + (teams.map { $0 ? "yes" : "no" } ?? "unknown")
+                + "; AppID prefix match: " + (prefix.map { $0 ? "yes" : "no" } ?? "unknown")
+            return (report,eligible)
+        }.value
+        let appBuild = app.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "unknown"
+        let extBuild = ext?.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "unknown"
+        let principal = (ext?.infoDictionary?["NSExtension"] as? [String:Any])?["NSExtensionPrincipalClass"] as? String ?? "unknown"
+        compatibleGroup = result.1 && FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:group) != nil ? group : nil
+        signingReport = "Bundle: " + appID + " / " + extID + "\nBuild: " + appBuild + " / " + extBuild + "\nPrincipal: " + principal + "\n" + result.0 + "\nApp Group fallback: " + (compatibleGroup == nil ? "unavailable" : "available")
+        if let group = compatibleGroup, UserDefaults.standard.string(forKey:OrbitSharedTelemetry.groupKey) == group,
+           let raw = UserDefaults.standard.string(forKey:OrbitSharedTelemetry.sessionKey), let session = UUID(uuidString:raw) {
+            sharedTelemetry = OrbitSharedTelemetry.open(group:group,session:session)
+        }
+        do {
+            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+            let matching = managers.filter { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == extID }
+            managerReport = "Совпадающих ORBIT: " + String(matching.count) + "; states: " + matching.map { String($0.connection.status.rawValue) }.joined(separator:",") + "; active provider match: " + (((manager?.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == extID) ? "yes" : "no")
+        } catch { managerReport = "load managers: " + String((error as NSError).code) }
+    }
+    func resetOwnConfiguration() async {
+        guard !toggling, !rebinding, !resetting, !geoUpdating, [.invalid,.disconnected].contains(status) else { resetMessage = "Сначала отключите ORBIT."; return }
+        resetting = true; defer { resetting = false }
+        do {
+            let id = try providerIdentifier()
+            let managers = try await NETunnelProviderManager.loadAllFromPreferences()
+            let own = managers.filter { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == id }
+            guard own.allSatisfy({ [.invalid,.disconnected].contains($0.connection.status) }) else { resetMessage = "Есть активная конфигурация ORBIT."; return }
+            for item in own { try await item.removeFromPreferences() }
+            manager = NETunnelProviderManager(); status = .invalid; systemStrictConfigured = nil
+            invalidateTelemetry(); observeConnection()
+            sharedTelemetry?.clear(); sharedTelemetry = nil
+            UserDefaults.standard.removeObject(forKey:OrbitSharedTelemetry.groupKey)
+            UserDefaults.standard.removeObject(forKey:OrbitSharedTelemetry.sessionKey)
+            resetMessage = "Удалены только настройки VPN ORBIT: " + String(own.count) + ". Подключитесь снова."
+            await inspectInstallation()
+        } catch { resetMessage = "Сброс не завершён: " + String((error as NSError).code) }
+    }
     func load() async throws {
         let managers = try await NETunnelProviderManager.loadAllFromPreferences()
         let providerID = try providerIdentifier()
@@ -47,6 +111,7 @@ import Combine
         status = manager?.connection.status ?? .invalid
         systemStrictConfigured = (manager?.protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks
         observeConnection()
+        await inspectInstallation()
     }
     private func preferredManager(_ managers: [NETunnelProviderManager], providerID: String) -> NETunnelProviderManager? {
         let matching = managers.filter { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID }
@@ -73,7 +138,7 @@ import Combine
         }
     }
     func toggle(link: String, plan: OrbitFailoverPlan? = nil, profileID: UUID? = nil, networkKind: String? = nil) async {
-        guard !toggling else { return }
+        guard !toggling, !resetting else { return }
         toggling = true; defer { toggling = false }
         errorMessage = ""
         do {
@@ -112,6 +177,19 @@ import Combine
             var options: [String: NSObject] = ["serverLink": link as NSString, OrbitNetworkSettings.optionKey: encodedNetwork as NSData]
             if let profileID { options["orbitProfileID"] = profileID.uuidString as NSString }
             if let plan { options[OrbitFailoverPlan.optionKey] = try JSONEncoder().encode(plan.validated(primary: link)) as NSData }
+            sharedTelemetry?.clear(); sharedTelemetry = nil
+            UserDefaults.standard.removeObject(forKey:OrbitSharedTelemetry.groupKey)
+            UserDefaults.standard.removeObject(forKey:OrbitSharedTelemetry.sessionKey)
+            if let group = compatibleGroup {
+                let token = UUID()
+                if let file = OrbitSharedTelemetry.open(group:group,session:token) {
+                    sharedTelemetry = file
+                    options[OrbitSharedTelemetry.groupOption] = group as NSString
+                    options[OrbitSharedTelemetry.sessionOption] = token.uuidString as NSString
+                    UserDefaults.standard.set(group,forKey:OrbitSharedTelemetry.groupKey)
+                    UserDefaults.standard.set(token.uuidString,forKey:OrbitSharedTelemetry.sessionKey)
+                }
+            }
             try session.startTunnel(options: options)
             status = session.status
         } catch { errorMessage = "Не удалось выполнить операцию VPN (код \((error as NSError).code))" }
@@ -168,6 +246,7 @@ import Combine
                     self.checkingStatus = false; self.dashboardChecking = false
                     guard let current = self.manager?.connection.status, [.connected, .reasserting].contains(current) else { self.invalidateTelemetry(); return }
                     guard let data else {
+                        if self.useSharedTelemetry() { return }
                         self.telemetryFailure("IPC: пустой ответ", detail: "snapshot: nil")
                         self.nilReplies += 1
                         self.probeIPC()
@@ -199,6 +278,7 @@ import Combine
         } catch {
             checkingStatus = false; dashboardChecking = false
             let e = error as NSError
+            if useSharedTelemetry() { return }
             telemetryFailure("Не удалось отправить запрос расширению", detail: "sendProviderMessage: " + e.domain + " / " + String(e.code))
             rebindActiveManager()
         }
@@ -206,9 +286,24 @@ import Combine
             try? await Task.sleep(nanoseconds: 8_000_000_000)
             guard let self, self.telemetryRequest == id, self.checkingStatus else { return }
             self.checkingStatus = false; self.dashboardChecking = false
+            if self.useSharedTelemetry() { return }
             self.telemetryFailure("Расширение не ответило за 8 секунд", detail: "snapshot timeout")
             self.probeIPC(); self.rebindActiveManager()
         }
+    }
+    private func useSharedTelemetry() -> Bool {
+        guard [.connected,.reasserting].contains(status), let provider = try? providerIdentifier(),
+              let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String,
+              let reply = sharedTelemetry?.read(build:build,provider:provider), let info = reply.status, let dashboard = reply.dashboard else { return false }
+        tunnelStatus = info; dashboardTelemetry = dashboard
+        telemetryError = ""; statusTelemetryError = ""; ipcDetail = "App Group · IPC snapshot unavailable · Build " + build
+        return true
+    }
+    private func binaryEcho() {
+        guard let session = manager?.connection as? NETunnelProviderSession, [.connected,.reasserting].contains(session.status) else { return }
+        do { try session.sendProviderMessage(OrbitTelemetryEnvelope.echo) { [weak self] data in
+            Task { @MainActor in self?.echoDetail = data == OrbitTelemetryEnvelope.echoResponse ? "ECHO: ответ получен" : data == nil ? "ECHO: nil" : "ECHO: другой ответ" }
+        } } catch { echoDetail = "ECHO send: " + String((error as NSError).code) }
     }
     private func telemetryFailure(_ text: String, detail: String) {
         tunnelStatus = nil; dashboardTelemetry = nil
@@ -218,6 +313,7 @@ import Combine
         guard !helloChecking, let session = manager?.connection as? NETunnelProviderSession,
               [.connected, .reasserting].contains(session.status) else { return }
         let id = UUID(); helloRequest = id; helloChecking = true
+        binaryEcho()
         do {
             try session.sendProviderMessage(OrbitTelemetryEnvelope.hello) { [weak self] data in
                 Task { @MainActor in
@@ -243,7 +339,7 @@ import Combine
         }
     }
     private func rebindActiveManager() {
-        guard !rebinding, !toggling, Date().timeIntervalSince(lastRebind) >= 20 else { return }
+        guard !rebinding, !toggling, !resetting, Date().timeIntervalSince(lastRebind) >= 20 else { return }
         lastRebind = Date(); rebinding = true
         Task { @MainActor [weak self] in
             guard let self else { return }

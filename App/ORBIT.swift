@@ -40,6 +40,7 @@ struct Dashboard: View {
     @State private var pingHistory: [Double] = []
     @State private var lastTelemetry: OrbitDashboardTelemetry?
     @State private var lastConnectionStamp: OrbitConnectionStamp?
+    @State private var confirmVPNReset = false
     @State private var thermalConstrained = ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
     @State private var trafficRate = 0.0
     @State private var uploadRate = 0.0
@@ -684,6 +685,17 @@ struct Dashboard: View {
             if !vpn.telemetryError.isEmpty { Text(vpn.telemetryError).font(.caption).foregroundStyle(.orange) }
             if !vpn.statusTelemetryError.isEmpty && vpn.statusTelemetryError != vpn.telemetryError { Text(vpn.statusTelemetryError).font(.caption).foregroundStyle(.orange) }
             diagnosticRow("IPC", vpn.ipcDetail, "arrow.left.arrow.right")
+            Text(vpn.echoDetail).font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup("Подпись и конфигурация VPN") {
+                Text(vpn.signingReport).font(.caption).textSelection(.enabled)
+                Text(vpn.managerReport).font(.caption).textSelection(.enabled)
+                Button("Проверить установленную подпись") { Task { await vpn.inspectInstallation() } }.disabled(vpn.inspecting)
+                Button("Пересоздать конфигурацию ORBIT", role:.destructive) { confirmVPNReset = true }.disabled(active || vpn.status == .disconnecting || vpn.resetting)
+                if !vpn.resetMessage.isEmpty { Text(vpn.resetMessage).font(.caption) }
+            }.alert("Удалить только конфигурации ORBIT?",isPresented:$confirmVPNReset) {
+                Button("Отмена",role:.cancel) {}
+                Button("Удалить",role:.destructive) { Task { await vpn.resetOwnConfiguration() } }
+            } message: { Text("Профили серверов, сертификат, другие VPN и приложения сохраняются. После этого подключитесь заново.") }
             if let error = dashboardSample?.memoryError { Text(error).font(.caption).foregroundStyle(.orange) }
             if let sample = dashboardSample { Text("Телеметрия: " + sample.sampledAt.formatted(date: .omitted, time: .standard)).font(.caption2).foregroundStyle(.secondary) }
             if let bytes = OrbitAppMemory.footprint() { diagnosticRow("Память приложения", String(format: "%.1f МБ", Double(bytes) / 1_000_000), "memorychip") }
@@ -759,6 +771,9 @@ struct Dashboard: View {
         lines.append("Причина: " + (sample?.recoveryReason ?? "—"))
         lines.append("Запуск туннеля, мс: " + startup)
         lines.append("IPC: " + vpn.ipcDetail)
+        lines.append(vpn.echoDetail)
+        lines.append(vpn.signingReport)
+        lines.append(vpn.managerReport)
         lines.append("Ошибки: " + vpn.telemetryError + " " + vpn.statusTelemetryError)
         lines.append("Память: " + (sample?.memoryError ?? "—"))
         return lines.joined(separator: "\n")

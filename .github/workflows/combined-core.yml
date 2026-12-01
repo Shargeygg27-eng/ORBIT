@@ -1,5 +1,5 @@
 name: ORBIT — Main Build
-# Build 18: stabilize chronological adaptive ranking with insertion-order tie breaks.
+# Build 19: installed signature inspection, binary echo and optional authorized App Group.
 # Network engine UI milestone: HEV validation runs independently.
 on:
   workflow_dispatch:
@@ -282,6 +282,11 @@ jobs:
         run: |
           swiftc Shared/OrbitProfile.swift Shared/OrbitTransportOptions.swift Shared/OrbitNetworkSettings.swift Shared/OrbitNetworkObservation.swift Shared/OrbitPerformancePolicy.swift Shared/OrbitTunnelStatus.swift Shared/OrbitTCPProbe.swift Tunnel/OrbitTelemetryCache.swift CoreBuild/TelemetryChecks.swift -o "$RUNNER_TEMP/telemetry-checks"
           "$RUNNER_TEMP/telemetry-checks"
+      - name: Test signing signature parser
+        working-directory: orbit-app
+        run: |
+          swiftc Shared/OrbitSigningAudit.swift CoreBuild/SigningChecks.swift -o "$RUNNER_TEMP/signing-checks"
+          "$RUNNER_TEMP/signing-checks"
       - name: Test StealthSurfConnect package
         working-directory: orbit-app/StealthSurfConnect
         run: swift test
